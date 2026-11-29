@@ -5,28 +5,34 @@
  */
 window.CONFIG = {
   /* dd 按历史上真实的大熊市取：沪深300 2008 年跌过约 70%，标普500 约 55%，红利低波约 40%。
-     六个类别（货币类只为兼容旧持仓保留：名单里已经没有余额宝，录进来的会被建议移出）。图表颜色在 style.css 的 --s-<类别> 里；ret/dd 是粗略的长期年化收益和熊市最大跌幅（%），只用来估算组合，不是预测 */
+     八个类别（货币类只为兼容旧持仓保留：名单里已经没有余额宝，录进来的会被建议移出）。图表颜色在 style.css 的 --s-<类别> 里；ret/dd 是粗略的长期年化收益和熊市最大跌幅（%），只用来估算组合，不是预测 */
   cats: [
     { k: 'index',  n: '宽基指数', eq: true,  ret: 7,   dd: 55 },
     { k: 'div',    n: '红利低波', eq: true,  ret: 7,   dd: 40 },
     { k: 'overseas', n: '海外', eq: true, ret: 7,   dd: 50 },
-    { k: 'bond',   n: '债券',     eq: false, ret: 2.5, dd: 3 },
+    { k: 'bond',   n: '短期债券', eq: false, ret: 2.5, dd: 3 },
+    { k: 'longbond', n: '长期债券', eq: false, ret: 3, dd: 8 },
+    { k: 'gold',   n: '黄金',     eq: false, ret: 4,   dd: 45 },
     { k: 'active', n: '主动基金', eq: true,  ret: 8,   dd: 60 },
     { k: 'cash',   n: '货币',     eq: false, ret: 1.3, dd: 0 }
   ],
 
   /* 风险等级 → 目标比例（%，每行加起来 100）。风险问卷决定用哪一档。
      short（短期）只在问卷第 1 题选“1 年以内要用”时使用：一年内要用的钱不该放股票。
-     不配余额宝（少买、暂停的钱留在你自己的银行卡里），也不配主动基金（为了只拿 5 只、少交费用） */
+     不配余额宝（少买、暂停的钱留在你自己的银行卡里），也不配主动基金（为了少拿几只、少交费用） */
   levels: [
-    { k: 'short',        n: '短期', target: { index: 0,  div: 0,  overseas: 0,  bond: 100, active: 0, cash: 0 } },
-    { k: 'conservative', n: '保守', target: { index: 20, div: 17, overseas: 8,  bond: 55,  active: 0, cash: 0 } },
-    { k: 'steady',       n: '稳健', target: { index: 27, div: 22, overseas: 11, bond: 40,  active: 0, cash: 0 } },
-    { k: 'balanced',     n: '平衡', target: { index: 37, div: 23, overseas: 15, bond: 25,  active: 0, cash: 0 } },
-    { k: 'growth',       n: '进取', target: { index: 40, div: 25, overseas: 20, bond: 15,  active: 0, cash: 0 } }
+    { k: 'short',        n: '短期', target: { index: 0,  div: 0,  overseas: 0,  bond: 100, longbond: 0, gold: 0, active: 0, cash: 0 } },
+    { k: 'conservative', n: '保守', target: { index: 20, div: 17, overseas: 8,  bond: 55, longbond: 0, gold: 0, active: 0, cash: 0 } },
+    { k: 'steady',       n: '稳健', target: { index: 27, div: 22, overseas: 11, bond: 40, longbond: 0, gold: 0, active: 0, cash: 0 } },
+    { k: 'balanced',     n: '平衡', target: { index: 37, div: 23, overseas: 15, bond: 25, longbond: 0, gold: 0, active: 0, cash: 0 } },
+    { k: 'growth',       n: '进取', target: { index: 40, div: 25, overseas: 20, bond: 15, longbond: 0, gold: 0, active: 0, cash: 0 } },
+    // 哈利·布朗永久组合：股票、长期国债、黄金、现金各 25%。股票 25% 按平衡档的 37:23:15 分给宽基、红利低波、海外；现金用短期债券
+    { k: 'permanent',    n: '永久组合', target: { index: 12, div: 8, overseas: 5, bond: 25, longbond: 25, gold: 25, active: 0, cash: 0 } }
   ],
-  /* 最多持有几只基金（新手只拿 5 只：沪深300、红利低波、标普500、纳指100、中短债） */
-  maxFunds: 5,
+  /* 固定用这一档，不看风险测评（测评选“1 年以内要用”时仍然用“短期”档）。删掉这一行就恢复按测评定档位 */
+  fixedLevel: 'permanent',
+  /* 最多持有几只基金（永久组合 7 只：沪深300、红利低波、标普500、纳指100、长期国开债、黄金、短期国开债） */
+  maxFunds: 7,
   defaultLevel: 'balanced',
 
   /* 买卖规则的阈值 */
@@ -62,14 +68,28 @@ window.CONFIG = {
    * 数字（规模、收益、回撤等）不写在这里，由 scripts/update_data.py 每天自动更新到 data/data.json。
    */
   funds: [
-    { code: '007901', cat: 'bond', pick: true, split: 1, short: '汇添富中短债A',
+    { code: '006491', cat: 'bond', pick: true, split: 1, short: '南方1-3年国开债A',
+      why: '永久组合里“现金”那 25%：跟踪 1-3 年国开债指数，期限短、波动小。支付宝场外没有纯 0-1 年国债指数基金，这只最接近。',
+      risk: '收益不高；国开债是政策性银行债，信用接近国债但不是国债。',
+      exit: '平时不卖。短期债券比目标多出 5 个点以上时，分 3 个月卖掉多出的部分。' },
+    { code: '007901', cat: 'bond', short: '汇添富中短债A',
       why: '久期短，利率上行、长期债券下跌时，短债跌得少，适合当组合里的稳定器。',
       risk: '收益不高；持有的企业债有信用风险。',
-      exit: '回撤明显变大，或者规模缩水到很小时换掉。系统不会自动卖它，需要你在年度检查时判断。' },
+      exit: '不在永久组合里，短期债券只拿南方1-3年国开债一只。已经持有的会建议合并过去。' },
     { code: '217022', cat: 'bond', short: '招商产业债A',
       why: '老牌信用债基金，规模大、经历过多轮债市调整，长期收益比纯国债高一点。',
       risk: '久期比短债长，债市调整时会有回撤。',
-      exit: '不在 5 只组合里，债券只拿汇添富中短债一只。已经持有的会建议合并过去。' },
+      exit: '不在永久组合里，短期债券只拿南方1-3年国开债一只。已经持有的会建议合并过去。' },
+
+    { code: '008054', cat: 'longbond', pick: true, split: 1, short: '汇添富7-10年国开债A',
+      why: '永久组合里“长期国债”那 25%：跟踪 7-10 年国开债指数。经济差、利率下降时长期债券涨得多，和股票互相补。支付宝场外没有 30 年国债联接基金，这只期限最接近。',
+      risk: '利率上升时会跌，期限越长跌得越多；国开债是政策性银行债，不是国债。',
+      exit: '平时不卖。长期债券比目标多出 5 个点以上时，分 3 个月卖掉多出的部分。' },
+
+    { code: '008142', cat: 'gold', pick: true, split: 1, short: '工银黄金ETF联接A',
+      why: '永久组合里“黄金”那 25%：跟踪上海金交所黄金现货价格，通胀高或者市场恐慌时通常表现好。',
+      risk: '黄金不产生利息和分红，可能好几年不涨甚至大跌（以美元计 1980–1982 年跌过约 65%，2011–2015 年约 45%）。',
+      exit: '平时不卖。黄金比目标多出 5 个点以上时，分 3 个月卖掉多出的部分。' },
 
     { code: '460300', cat: 'index', pick: true, split: 1, short: '沪深300联接A',
       why: '买下中国最大的 300 家公司。管理费和托管费在同类里是最低一档，老牌产品，跟踪稳定。A 类没有每年的销售服务费，适合长期定投。',
@@ -113,11 +133,11 @@ window.CONFIG = {
     { code: '163406', cat: 'active', short: '兴全合润',
       why: '谢治宇管理多年，长期跑赢沪深300，风格稳定。',
       risk: '波动大，近 3 年最大回撤很深；规模大，灵活性下降。',
-      exit: '不在 5 只组合里（主动基金费用高、要看基金经理）。已经持有的会分 3 个月卖掉，换成指数基金。' },
+      exit: '不在推荐组合里（主动基金费用高、要看基金经理）。已经持有的会分 3 个月卖掉，换成指数基金。' },
     { code: '161005', cat: 'active', short: '富国天惠',
       why: '朱少醒是任期最长的基金经理之一，经历过多轮牛熊，风格一贯。',
       risk: '近几年收益落后于市场，风格偏成长。主动基金只放一小部分。',
-      exit: '不在 5 只组合里（主动基金费用高、要看基金经理）。已经持有的会分 3 个月卖掉，换成指数基金。' }
+      exit: '不在推荐组合里（主动基金费用高、要看基金经理）。已经持有的会分 3 个月卖掉，换成指数基金。' }
   ],
 
   /* 风险问卷：每题选项分 1–4 分 */

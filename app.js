@@ -124,7 +124,8 @@ function learned() {
   if (panic >= 2) {
     shift = -1;
     const q = levelIndex(P.risk && P.risk.k || C.defaultLevel), atFloor = q <= levelIndex('conservative');
-    notes.push({ k: atFloor ? 'wait' : 'sell', t: atFloor ? `过去 12 个月有 ${panic} 次在下跌时卖出。你已经是最稳的档位，没法再调低了。下跌时先别动，照常按比例定投：跌的时候同样的钱买到更多份额。` : `过去 12 个月有 ${panic} 次在下跌时卖出。说明实际能扛的波动比问卷答的小，股票类比例已经自动调低一档。` });
+    if (C.fixedLevel) notes.push({ k: 'wait', t: `过去 12 个月有 ${panic} 次在下跌时卖出。现在用的是固定比例的“${C.levels[levelIndex(C.fixedLevel)].n}”，不会自动调低。下跌时先别动，照常按比例定投。` });
+    else notes.push({ k: atFloor ? 'wait' : 'sell', t: atFloor ? `过去 12 个月有 ${panic} 次在下跌时卖出。你已经是最稳的档位，没法再调低了。下跌时先别动，照常按比例定投：跌的时候同样的钱买到更多份额。` : `过去 12 个月有 ${panic} 次在下跌时卖出。说明实际能扛的波动比问卷答的小，股票类比例已经自动调低一档。` });
   }
   else if (panic === 1) notes.push({ k: 'wait', t: '过去 12 个月有 1 次在下跌时卖出。再有一次，系统会自动调低股票比例。' });
   if (chase >= 2) notes.push({ k: 'wait', t: `过去 12 个月有 ${chase} 次在上涨时追着买。照着定投计划按比例买就行，涨得多不是多买的理由。` });
@@ -138,6 +139,8 @@ function learned() {
 function currentLevel() {
   const q = levelIndex(P.risk && P.risk.k || C.defaultLevel);
   const L = learned();
+  // config.js 设了 fixedLevel 时固定用那一档，不按测评和行为调整；测评选“1 年以内要用”时仍然用“短期”
+  if (C.fixedLevel && q !== levelIndex('short')) { const i = levelIndex(C.fixedLevel); return { i, base: q, L, level: C.levels[i], short: false }; }
   // 行为调整最多降到“保守”，“短期”只由问卷第 1 题决定
   const floor = q === levelIndex('short') ? q : levelIndex('conservative');
   const i = Math.max(floor, Math.min(C.levels.length - 1, q + L.shift));
@@ -182,7 +185,7 @@ function computeSignals() {
   if (divPct != null && divPct >= C.rules.divPeCap && div.m > 1) div = Object.assign({}, div, { m: 1, t: '合理', k: 'hold', conflict: true });
   SIGV = { sp500: peSignal(M.sp500 && M.sp500.pePct10y), ndx: peSignal(M.ndx && M.ndx.pePct10y) };
   if (M.a500 && M.a500.pePct10y != null) SIGV.a500 = peSignal(M.a500.pePct10y);   // 有中证A500 估值时，A500 基金看自己的
-  SIG = { index: pe, active: pe, div, overseas: SIGV.sp500, bond: { m: 1, t: '照常', k: 'hold' }, cash: { m: 1, t: '照常', k: 'hold' } };
+  SIG = { index: pe, active: pe, div, overseas: SIGV.sp500, bond: { m: 1, t: '照常', k: 'hold' }, longbond: { m: 1, t: '照常', k: 'hold' }, gold: { m: 1, t: '照常', k: 'hold' }, cash: { m: 1, t: '照常', k: 'hold' } };
 }
 /* 估值规则是可选项（我的 → 偏好）。默认关：每月按比例买，不看估值、不止盈。
    5 年回测里，按估值多买少买和按比例死定投几乎一样（差额在几百元以内），还会让钱闲在银行卡里，所以默认用更简单的。 */
@@ -206,6 +209,8 @@ const W = {
   index: { fee: .4, scale: .25, ret3y: .2, dd: .05, age: .1 },
   div: { fee: .35, scale: .25, ret3y: .25, dd: .1, age: .05 },
   bond: { dd: .35, ret3y: .3, scale: .2, fee: .15 },
+  longbond: { dd: .35, ret3y: .3, scale: .2, fee: .15 },
+  gold: { fee: .5, scale: .3, age: .2 },
   active: { ret3y: .3, dd: .25, tenure: .25, scale: .1, fee: .1 },
   overseas: { fee: .35, scale: .25, ret3y: .2, dd: .1, age: .1 },
   cash: { scale: 1 }
@@ -446,7 +451,7 @@ function analyze() {
     const sell = (t, why, tail) => { const s = sliceSell(i.code, i.amount); sched[i.code] = true; return { k: t === '换成更好的' ? 'swap' : 'sell', t, amt: s.amt, why: why.concat(`第 ${s.step}/${R.sellMonths} 个月：这个月卖 ${fmt(s.amt)}${s.left > 1 ? `，剩下的分 ${s.left - 1} 个月卖完` : '，这是最后一次'}。${tail || ''}`) }; };
     let a;
     if (i.exit === 'zero') a = sell(i.cat === 'cash' ? '分批转出' : '分批卖出', [i.cat === 'cash' ? '余额宝不在组合里。如果这是应急钱，直接从持仓里删掉就行，不用卖；如果是闲钱，分批转去买组合里的基金。'
-      : currentLevel().short && c.eq ? '这笔钱 1 年内要用，不该放在股票类基金里。' : !f ? `不在选基名单里，看不到它的费率和回撤，没法判断好坏。${i.cat === 'active' ? '行业、主题基金波动大，不适合新手长期拿。' : ''}` : i.cat === 'active' ? '规则调整：组合改成只拿 5 只指数基金，不再配主动基金（费用高，一年约 1.4%，还要看基金经理）。不是因为它最近表现差。分 3 个月慢慢卖，不急。' : `${c.n}在你现在的配置里目标是 0%。`], `钱放进${dest}。`);
+      : currentLevel().short && c.eq ? '这笔钱 1 年内要用，不该放在股票类基金里。' : !f ? `不在选基名单里，看不到它的费率和回撤，没法判断好坏。${i.cat === 'active' ? '行业、主题基金波动大，不适合新手长期拿。' : ''}` : i.cat === 'active' ? '规则调整：组合只拿推荐的几只指数基金，不再配主动基金（费用高，一年约 1.4%，还要看基金经理）。不是因为它最近表现差。分 3 个月慢慢卖，不急。' : `${c.n}在你现在的配置里目标是 0%。`], `钱放进${dest}。`);
     else if (i.exit === 'max5') { const m5 = mergeTo(i), why5 = `${countWhy}新手只拿 ${maxN} 只就够，多了反而管不过来，而且很多基金持有的公司是重叠的。`;
       a = m5 && !over(i.cat) && !isFinite(monthCap(m5)) ? sell('换成更好的', [why5, `它和${m5.pick ? '推荐的' : '你已有的'} ${m5.short || m5.name} 是同一类，合并过去就行，买的东西差不多。`], `卖出的钱买 ${m5.short || m5.name}。`) : sell('分批卖出', [why5], `钱放进${dest}。`); }
     else if (i.over5) { const m5 = mergeTo(i);
@@ -1038,6 +1043,8 @@ function guessCat(name) {
   const n = name || '';
   if (/货币|现金|余额|天天利|宝$/.test(n)) return 'cash';
   if (/标普|纳斯达克|纳指|道琼斯|美国|全球|QDII|海外|恒生|港股|日经|德国|法国|越南|印度/.test(n)) return 'overseas';
+  if (/黄金|上海金/.test(n) && !/黄金股|金矿/.test(n)) return 'gold';
+  if (/7-10年|5-10年|10年|30年|长期国债|超长/.test(n) && /债/.test(n)) return 'longbond';
   if (/红利|股息|高息/.test(n)) return 'div';
   if (/债|利率|信用|同业存单|政金/.test(n) && !/可转债|转债/.test(n)) return 'bond';
   if (/沪深300|中证500|中证1000|A500|中证800|上证50|创业板|科创50|中证全指|宽基|MSCI中国/.test(n) && /指数|ETF|联接/.test(n)) return 'index';
@@ -1098,7 +1105,7 @@ function showFound() {
   if (found.state === 'none') { box.innerHTML = `<p class="note">没有找到代码 ${esc(found.code)} 的基金。核对一下是不是 6 位数字；网络不好时可以过一会再试。</p>`; return; }
   const f = FUND[found.code];
   box.innerHTML = `<div class="found">
-    <div class="nm">${dot(found.cat)} <b>${esc(found.name)}</b><span class="sub n">${/^\d{6}$/.test(found.code) ? esc(found.code) + ' · ' : ''}${f ? (f.pick ? '在 5 只推荐组合里' : '不在 5 只组合里（备选）') : '不在选基名单里'}</span></div>
+    <div class="nm">${dot(found.cat)} <b>${esc(found.name)}</b><span class="sub n">${/^\d{6}$/.test(found.code) ? esc(found.code) + ' · ' : ''}${f ? (f.pick ? '在推荐组合里' : '不在推荐组合里（备选）') : '不在选基名单里'}</span></div>
     ${f ? '' : `<label class="field">属于哪一类（按名称猜的，不对就改）<select id="found-cat">${catOptions(found.cat)}</select></label>
     <p class="note">名单外的基金，系统看不到它的费率和回撤，只能按类别给建议。</p>`}
     <div class="twocol">${amountFields('fa')}</div>
@@ -1372,10 +1379,10 @@ function savePrefs() {
  *    算出历史上跌这么多的次数、最深跌到多少、多久回到高点，再告诉你该做什么、不该做什么
  * 3. “我很想卖掉”：卖之前的冷静清单
  */
-const DD_LINE = { bond: 3, index: 15, div: 15, overseas: 20, active: 20 };   // 和后台盯盘的提醒线一致
+const DD_LINE = { bond: 3, longbond: 5, gold: 15, index: 15, div: 15, overseas: 20, active: 20 };   // 和后台盯盘的提醒线一致
 const STRESS = [
-  { n: '小跌', d: '比较常见的回调', f: { index: 10, div: 7, overseas: 10, active: 12, bond: 0, cash: 0 } },
-  { n: '大跌', d: '几年一次的明显下跌', f: { index: 25, div: 18, overseas: 25, active: 30, bond: 2, cash: 0 } },
+  { n: '小跌', d: '比较常见的回调', f: { index: 10, div: 7, overseas: 10, active: 12, bond: 0, longbond: 1, gold: 5, cash: 0 } },
+  { n: '大跌', d: '几年一次的明显下跌', f: { index: 25, div: 18, overseas: 25, active: 30, bond: 2, longbond: 4, gold: 15, cash: 0 } },
   { n: '熊市', d: '十年一两次的大熊市，按各类历史上的大跌幅度', f: Object.fromEntries(C.cats.map(c => [c.k, c.dd])) }
 ];
 function curvePoints(f) { return (f && Array.isArray(f.curve) ? f.curve : []).filter(p => Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p[0]) && !isNaN(Date.parse(p[0])) && Number.isFinite(p[1]) && p[1] > 0); }
@@ -1384,7 +1391,9 @@ const LONG_HIST = {
   index: '沪深300 在 2008 年跌过约 70%，2015 年约 45%，2021–2024 年约 45%，每次之后都涨回来过，但有的要等好几年。下跌时坚持定投，买到的份额更便宜。',
   div: '红利类股票在 2008 年那样的大熊市里也跌过 40% 以上，之后靠分红和反弹慢慢回来。下跌时坚持定投，买到的份额更便宜。',
   overseas: '标普500 在 2008 年跌过约 55%，2022 年约 25%；纳指100 在 2000 年前后跌过约 80%，2022 年约 35%，之后都涨回来过，但 2000 年那次用了十几年。所以海外只占组合的一部分。',
-  bond: '债券基金平时很少跌这么多，如果跌了要看看是不是持有的债券出了问题。'
+  bond: '债券基金平时很少跌这么多，如果跌了要看看是不是持有的债券出了问题。',
+  longbond: '长期债券在利率快速上升时会跌，期限越长跌得越多；利率回落后会涨回来。它在组合里的作用是经济差的时候撑住，不是平时赚钱。',
+  gold: '黄金以美元计在 1980–1982 年跌过约 65%，2011–2015 年约 45%，之后都涨回来过，但用了很多年。所以黄金只占组合的四分之一。'
 };
 /* 当前距近一年最高点的回撤 */
 function currentDrawdown(f) {
