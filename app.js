@@ -318,7 +318,21 @@ function analyze() {
   const byCat = {}, pByCat = {}; C.cats.forEach(c => { byCat[c.k] = 0; pByCat[c.k] = 0; });
   items.forEach(i => { byCat[i.cat] += i.amount; pByCat[i.cat] += i.profit; });
   const w = {}, dev = {}; C.cats.forEach(c => { w[c.k] = total ? byCat[c.k] / total * 100 : 0; dev[c.k] = w[c.k] - T[c.k]; });
-  const overRaw = k => total > 0 && dev[k] >= R.rebalanceBand;
+  // 永久组合（档位里有 band）：按大类看（股票类合起来算一类）。某一大类高于 hi 或低于 lo 时开始再平衡，
+  // 一直做到每一大类都回到目标 ±doneBand 以内（开始的月份记在 P.sellPlans.__band）；没触发时不因为超配少买或卖出
+  const LB = currentLevel().level.band;
+  let bandInfo = null, band = R.rebalanceBand;
+  if (LB) {
+    const gOf = k => CAT[k].eq ? 'eq' : k, gT = {}, gw = {};
+    C.cats.forEach(c => { if (T[c.k] > 0) { gT[gOf(c.k)] = (gT[gOf(c.k)] || 0) + T[c.k]; gw[gOf(c.k)] = 0; } });
+    C.cats.forEach(c => { if (gOf(c.k) in gw) gw[gOf(c.k)] += w[c.k]; });
+    const hit = total > 0 && Object.values(gw).some(v => v > LB.hi || v < LB.lo);
+    const done = Object.keys(gw).every(g => Math.abs(gw[g] - gT[g]) <= LB.doneBand);
+    const active = total > 0 && (hit || (!!(P.sellPlans || {}).__band && !done));
+    band = active ? 1 : Infinity;
+    bandInfo = { lo: LB.lo, hi: LB.hi, doneBand: LB.doneBand, gw, gT, hit, active, name: g => g === 'eq' ? '股票类' : CAT[g].n };
+  }
+  const overRaw = k => total > 0 && dev[k] >= band;
   const eqW = C.cats.filter(c => c.eq).reduce((a, c) => a + w[c.k], 0);
   const expRet = C.cats.reduce((a, c) => a + T[c.k] / 100 * c.ret, 0);
   const expDd = C.cats.reduce((a, c) => a + T[c.k] / 100 * c.dd, 0);
@@ -376,7 +390,7 @@ function analyze() {
   const newIn = +P.monthly || (P.example ? EXAMPLE_MONTHLY : 0);
   const postDev = k => (total + newIn) > 0 ? byCat2[k] / (total + newIn) * 100 - T[k] : 0;
   const ovD = k => valOn() ? dev2[k] : postDev(k);
-  const over = k => total > 0 && ovD(k) >= R.rebalanceBand;
+  const over = k => total > 0 && ovD(k) >= band;
   // 占比不够、而且推荐基金现在能买（估值不是“很贵”）的类别：卖出的钱只往这里去
   // under()（占比不够、能买的类别）在定投计划算完以后定义，见下面 needOf
   const bestOf = (k, f) => { const ps = picksOf(k); const same = f ? ps.find(p => groupOf(p) === groupOf(f)) : null; if (same) return same; if (ps.length) return ps[0]; return k === 'active' ? picksOf('index')[0] : null; };
@@ -567,7 +581,7 @@ function analyze() {
   // 每只限购基金本月一共要买多少（定投 + 卖出再买），只给一个每日定投金额
   const capTotal = {};
   plan.concat(reinvest).forEach(r => { if (r.fund && tightCap(r.fund) && r.amt >= 1) capTotal[r.fund.code] = (capTotal[r.fund.code] || 0) + r.amt; });
-  return { T, items, zeroItems, total, profit, byCat, pByCat, w, dev, w2, dev2, eqW, expRet, expDd, curDd, plan, parked, bonus, parkedWhy, cashOver, bank, extra, planTotal, monthly, advice, sched, freed, reinvest, freedLeft, swaps, capTotal, capHit, capWhy, sellAmt, capPool, overPool, overUsed, overLeft, deploy, reserve, sellLeft, capLeft, capUsed, deployUsed, transferIn, reserveDelta };
+  return { bandInfo, T, items, zeroItems, total, profit, byCat, pByCat, w, dev, w2, dev2, eqW, expRet, expDd, curDd, plan, parked, bonus, parkedWhy, cashOver, bank, extra, planTotal, monthly, advice, sched, freed, reinvest, freedLeft, swaps, capTotal, capHit, capWhy, sellAmt, capPool, overPool, overUsed, overLeft, deploy, reserve, sellLeft, capLeft, capUsed, deployUsed, transferIn, reserveDelta };
 }
 /* ================= 本月计划锁定 =================
    每个月第一次打开时，把本月的计划和建议存下来。之后你在支付宝买完、更新持仓、打卡，
@@ -635,7 +649,10 @@ const lockNote = A => A.locked ? `<p class="note lock">本月计划在 ${esc(cnD
 function syncSellPlans(A) {
   P.sellPlans = P.sellPlans || {}; let changed = false; const mk = monthKey();
   Object.keys(A.sched).forEach(code => { if (!P.sellPlans[code]) { P.sellPlans[code] = { start: mk }; changed = true; } });
-  Object.keys(P.sellPlans).forEach(code => { if (!A.sched[code]) { delete P.sellPlans[code]; changed = true; } });
+  Object.keys(P.sellPlans).forEach(code => { if (code !== '__band' && !A.sched[code]) { delete P.sellPlans[code]; changed = true; } });
+  const B = A.bandInfo;
+  if (B && B.active && !P.sellPlans.__band) { P.sellPlans.__band = { start: mk }; changed = true; }
+  if ((!B || !B.active) && P.sellPlans.__band) { delete P.sellPlans.__band; changed = true; }
   if (changed && !P.example) save();
 }
 
@@ -761,7 +778,7 @@ function capLine(A, f, where) {
 function planNote(A) {
   const out = [];
   if (A.extra > 0) out.push(`估值便宜的类别多买，比平时多出 ${fmt(A.extra)}：用之前贵的月份留在银行卡里的钱；手头紧就只按平时金额买，不用勉强。`);
-  if ((A.overPool || 0) >= 1) out.push(`有的类别已经比目标多出 ${C.rules.rebalanceBand} 个点以上，这个月不买它，这份 ${fmt(A.overPool)} ${A.overUsed >= A.overPool - 1 ? '转去买比例不够的类别，见“本月多出来的钱怎么买”' : A.overUsed >= 1 ? `里 ${fmt(A.overUsed)} 转去买比例不够的类别，剩下的先留在银行卡` : '其他类别也不缺，先留在银行卡'}。`);
+  if ((A.overPool || 0) >= 1) out.push(`${A.bandInfo ? '正在再平衡，比目标多的类别' : `有的类别已经比目标多出 ${C.rules.rebalanceBand} 个点以上`}，这个月不买它，这份 ${fmt(A.overPool)} ${A.overUsed >= A.overPool - 1 ? '转去买比例不够的类别，见“本月多出来的钱怎么买”' : A.overUsed >= 1 ? `里 ${fmt(A.overUsed)} 转去买比例不够的类别，剩下的先留在银行卡` : '其他类别也不缺，先留在银行卡'}。`);
   if (A.capPool >= 1) out.push(`${(A.capWhy || []).length ? A.capWhy.join('。') + '。' : `限购（或暂停申购）买不进 ${fmt(A.capPool)}。`}${A.capUsed >= A.capPool - 1 ? '买什么见“本月多出来的钱怎么买”。' : A.capUsed >= 1 ? `其中 ${fmt(A.capUsed)} 见“本月多出来的钱怎么买”，剩下的 ${fmt(A.capPool - A.capUsed)} 其他类别不缺、太贵或者额度也满了，先留在银行卡。` : '这个月其他类别不缺、太贵或者额度也满了，先留在银行卡。'}`);
   if (A.deploy >= 1) out.push(`${A.locked ? '本月开始时，' : ''}你银行卡里等着投的钱有 ${fmt(A.reserve)}，攒得比较多了（超过持仓加这笔钱的 ${C.rules.reserveDeployPct || 5}%），${A.deployUsed >= 1 ? `这个月投回去 ${fmt(A.deployUsed)}` : '但这个月没有缺的类别能买，先放着'}。钱一直闲着会拉低收益；一个月最多投回一个月的定投额，慢慢来。`);
   if (A.bank > 0) { const j = P.journal.find(x => x.m === monthKey()); out.push(`这个月有 ${fmt(A.bank)} 没投出去，留在你的银行卡里。${j && j.choice === 'full' ? '已经记到“持仓 → 银行卡里等着投的钱”。' : '打卡“全部照做”时系统会记到“银行卡里等着投的钱”，攒多了再分批投回去。'}`); }
@@ -836,7 +853,8 @@ function viewHome(A) {
       <div class="card-h"><h3>资产配置</h3><span class="sub">现在 / 目标</span></div>
       <div class="donutwrap">${donut(segs, 136, 18, '股票类', Math.round(A.eqW) + '%')}
         <div class="legend">${C.cats.filter(c => A.T[c.k] > 0 || A.byCat[c.k] > 0).map(c => `<div class="li">${dot(c.k)}<span>${c.n}</span><span class="n">${A.w[c.k].toFixed(0)}%</span><span class="n faint">${A.T[c.k]}%</span></div>`).join('')}</div></div>
-      ${(() => { const off = C.cats.filter(c => Math.abs(A.dev[c.k]) >= C.rules.rebalanceBand); return A.total ? (off.length ? `<p class="note">现在偏离目标超过 ${C.rules.rebalanceBand} 个百分点：${off.map(c => `${c.n}${A.dev[c.k] > 0 ? '多' : '少'} ${Math.abs(A.dev[c.k]).toFixed(0)} 个点`).join('，')}。${valOn() ? '' : '要不要少买或减仓，按这个月的钱投进去以后的比例算，所以和买卖分析里的数字可能差几个点。'}</p>` : '<p class="note">各类比例都在目标附近。</p>') : ''; })()}
+      ${A.bandInfo && A.total ? (() => { const B = A.bandInfo; return `<p class="note">大类比例：${Object.keys(B.gw).map(g => `${B.name(g)} ${B.gw[g].toFixed(0)}%`).join('，')}（目标各 ${Object.values(B.gT)[0]}%）。${B.hit ? `有一类超出 ${B.lo}%–${B.hi}%，开始再平衡：多的类别分 ${C.rules.sellMonths} 个月卖掉多的部分，每一类回到目标 ±${B.doneBand} 个点以内为止。` : B.active ? `正在再平衡，每一类回到目标 ±${B.doneBand} 个点以内就停。` : `都在 ${B.lo}%–${B.hi}% 之间，不用再平衡，每月照比例买。`}</p>`; })() : ''}
+      ${A.bandInfo ? '' : (() => { const off = C.cats.filter(c => Math.abs(A.dev[c.k]) >= C.rules.rebalanceBand); return A.total ? (off.length ? `<p class="note">现在偏离目标超过 ${C.rules.rebalanceBand} 个百分点：${off.map(c => `${c.n}${A.dev[c.k] > 0 ? '多' : '少'} ${Math.abs(A.dev[c.k]).toFixed(0)} 个点`).join('，')}。${valOn() ? '' : '要不要少买或减仓，按这个月的钱投进去以后的比例算，所以和买卖分析里的数字可能差几个点。'}</p>` : '<p class="note">各类比例都在目标附近。</p>') : ''; })()}
       ${A.total ? `<div class="tbox"><table><thead><tr><th>类别</th><th class="r">金额</th><th class="r">占比</th><th class="r">目标</th><th class="r">持有收益</th></tr></thead><tbody>${C.cats.filter(c => A.byCat[c.k] > 0 || A.T[c.k] > 0).map(c => `<tr><td>${dot(c.k)} ${c.n}</td><td class="r">${fmt(A.byCat[c.k])}</td><td class="r">${A.w[c.k].toFixed(1)}%</td><td class="r faint">${A.T[c.k]}%</td><td class="r ${cls(A.pByCat[c.k])}">${signed(A.pByCat[c.k])}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </section>
     <section class="card" aria-label="市场温度">
@@ -891,7 +909,7 @@ function viewAnalysis(A) {
       ${A.plan.map(p => `<tr><td><span class="cellname">${dot(p.cat)}<a href="#fund-${p.fund.code}" class="plain">${esc(p.fund.short || p.fund.name)}</a>${p.note ? `<span class="tag">${esc(p.note)}</span>` : ''}</span><div class="sub codeline">${codeChip(p.fund.code)}</div>${capLine(A, p.fund, 'plan')}</td>${valOn() ? `<td>${p.note === '已超配' ? '<span class="act hold">不买</span>' : sigChip(p.sig)}</td><td class="r">${p.note === '限购' ? '买满' : p.note === '暂停申购' ? '暂停' : p.m + '×'}</td>` : ''}<td class="r strong">${fmt(p.amt)}</td></tr>`).join('')}
       <tr><td colspan="${valOn() ? 3 : 1}"><b>合计</b></td><td class="r strong">${fmt(A.planTotal)}</td></tr></tbody></table></div>
     ${P.ledger && !P.example ? `<div class="btnrow"><button class="btn ghost" type="button" data-ledger="plan">在支付宝买完了，按计划一键记账</button></div>` : ''}
-    ${planNote(A)}<p class="note">${valOn() ? `规则（估值规则已打开）：便宜的类别多买，贵的少买（很贵也买一半，不完全停），限购或暂停申购的买不进，已经超配的本月不买；某类比目标少 ${C.rules.catchUpBand} 个点以上且不贵时，额外多买 0.5 倍。` : `规则：每月按比例买，不看估值。某类比目标多出 ${C.rules.rebalanceBand} 个点以上（按这个月的钱投进去以后算），这个月不买它，这份钱转去买比例不够的类别；多得太多，分 ${C.rules.sellMonths} 个月卖掉多的部分。想按估值多买少买，到“我的 → 偏好”打开估值规则。`}</p>
+    ${planNote(A)}<p class="note">${valOn() ? `规则（估值规则已打开）：便宜的类别多买，贵的少买（很贵也买一半，不完全停），限购或暂停申购的买不进，已经超配的本月不买；某类比目标少 ${C.rules.catchUpBand} 个点以上且不贵时，额外多买 0.5 倍。` : A.bandInfo ? `规则（永久组合）：每月按比例买，不看估值。股票类、长期债券、黄金、短期债券四大类，只要有一类高于 ${A.bandInfo.hi}% 或低于 ${A.bandInfo.lo}%，就开始再平衡：多的类别这个月不买、分 ${C.rules.sellMonths} 个月卖掉多的部分，钱去买少的类别，直到每一类回到目标 ±${A.bandInfo.doneBand} 个点以内。` : `规则：每月按比例买，不看估值。某类比目标多出 ${C.rules.rebalanceBand} 个点以上（按这个月的钱投进去以后算），这个月不买它，这份钱转去买比例不够的类别；多得太多，分 ${C.rules.sellMonths} 个月卖掉多的部分。想按估值多买少买，到“我的 → 偏好”打开估值规则。`}</p>
   </section>
   ${stressCard(A)}
   <details class="more-sec" id="ana-more"><summary>更多：AI 解读、市场估值、逐年涨跌、同类对比</summary><div class="more-in">

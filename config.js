@@ -27,7 +27,9 @@ window.CONFIG = {
     { k: 'balanced',     n: '平衡', target: { index: 37, div: 23, overseas: 15, bond: 25, longbond: 0, gold: 0, active: 0, cash: 0 } },
     { k: 'growth',       n: '进取', target: { index: 40, div: 25, overseas: 20, bond: 15, longbond: 0, gold: 0, active: 0, cash: 0 } },
     // 哈利·布朗永久组合：股票、长期国债、黄金、现金各 25%。股票 25% 按平衡档的 37:23:15 分给宽基、红利低波、海外；现金用短期债券
-    { k: 'permanent',    n: '永久组合', target: { index: 12, div: 8, overseas: 5, bond: 25, longbond: 25, gold: 25, active: 0, cash: 0 } }
+    // band：四大类（股票类合起来算）任一类高于 hi% 或低于 lo% 才再平衡，做到每一类回到目标 ±doneBand 个点以内为止；没触发时不因为超配卖出
+    { k: 'permanent',    n: '永久组合', target: { index: 12, div: 8, overseas: 5, bond: 25, longbond: 25, gold: 25, active: 0, cash: 0 },
+      band: { lo: 15, hi: 35, doneBand: 2 } }
   ],
   /* 固定用这一档，不看风险测评（测评选“1 年以内要用”时仍然用“短期”档）。删掉这一行就恢复按测评定档位 */
   fixedLevel: 'permanent',
