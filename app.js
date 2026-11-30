@@ -1028,6 +1028,54 @@ function viewFunds() {
   </div>`;
 }
 
+// 和天天基金基金页一样的各项数值：data.json 里每只基金的 prof，随每天的数据更新
+function profileHTML(f) {
+  const p = f.prof; if (!p) return '';
+  const n2 = v => v == null ? '—' : Number(v).toFixed(2), pp = v => v == null ? '—' : Number(v).toFixed(2) + '%';
+  const card = (title, sub, body) => `<section class="card"><div class="card-h"><h3>${title}</h3>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${body}</section>`;
+  const stat = (k, v, c = '') => `<div class="stat"><span class="k">${k}</span><span class="v n ${c}">${v}</span></div>`;
+  const kv = rows => `<div class="tbox"><table><tbody>${rows.filter(r => r[1] != null && r[1] !== '').map(([k, v]) => `<tr><td class="muted">${k}</td><td class="r">${v}</td></tr>`).join('')}</tbody></table></div>`;
+  const h4 = t => `<p class="strong" style="margin:14px 0 2px;font-size:13px">${t}</p>`;
+  const list = (items, n) => `<div class="tbox"><table><tbody>${items.slice(0, n).map((x, i) => `<tr><td class="faint n">${i + 1}</td><td>${esc(x.name)} <span class="faint n">${esc(x.code)}</span></td><td class="r">${pp(x.pct)}</td></tr>`).join('')}</tbody></table></div>`;
+
+  const stages = p.stages && p.stages.length ? card('阶段涨幅', `截至 ${esc(cnDate(p.navDate))} · 天天基金`, `<div class="tbox"><table class="cmp"><thead><tr><th>区间</th><th class="r">本基金</th><th class="r">同类平均</th><th class="r">沪深300</th><th class="r">同类排名</th><th class="r">四分位</th></tr></thead><tbody>${p.stages.map(x => `<tr><td class="strong">${esc(x.k)}</td><td class="r ${cls(x.ret)}" data-l="本基金">${pct(x.ret, 2)}</td><td class="r ${cls(x.avg)}" data-l="同类平均">${pct(x.avg, 2)}</td><td class="r ${cls(x.hs300)}" data-l="沪深300">${pct(x.hs300, 2)}</td><td class="r" data-l="同类排名">${x.rank ? `${x.rank} / ${x.of}` : '—'}</td><td class="r" data-l="四分位">${esc(x.q || '—')}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">同类排名：在同一类基金里排第几（共几只），越靠前越好。四分位：同类按涨幅分成四段，从高到低是优秀、良好、一般、不佳。这里按天天基金的算法，和上面按复权净值算的近1年、近3年可能略有差别。</p>`) : '';
+
+  const iv = p.djIndex && M.idxVal && M.idxVal[p.djIndex];
+  const val = iv ? card('指数估值', `${esc(iv.name)} · 蛋卷基金`, `<div class="stats">${stat('市盈率 PE', n2(iv.pe))}${stat('PE 百分位', pp(iv.pePct))}${stat('股息率', pp(iv.dy))}${stat('市净率 PB', n2(iv.pb))}${stat('PB 百分位', pp(iv.pbPct))}${stat('ROE', pp(iv.roe))}</div>
+    <p class="note">PE：股价相当于几年的利润。PB：股价相当于几倍净资产。ROE：净资产一年赚多少。百分位：历史上比现在便宜的时间占多少，低于 30% 算便宜，高于 70% 算偏贵。蛋卷的判断：${esc(iv.eva || '—')}。</p>`)
+    : (f.cat === 'bond' || f.cat === 'longbond') && M.cgb10y ? card('估值参考', '债券没有市盈率', `<div class="stats">${stat('10年国债收益率', pp(M.cgb10y.yield))}</div><p class="note">债券基金看利率：国债收益率往上走，债券价格会跌，期限越长跌得越多；往下走则涨。</p>`)
+    : f.cat === 'gold' ? card('估值参考', '黄金没有市盈率', '<p class="note">黄金不产生利润和分红，没有市盈率、市净率这类估值。价格主要看美元利率、通胀和避险需求。</p>') : '';
+
+  const rs = p.riskStats || {};
+  const risk = rs.std || p.track ? card('风险指标', '天天基金', `${rs.std ? `<div class="tbox"><table><thead><tr><th></th><th class="r">近1年</th><th class="r">近2年</th><th class="r">近3年</th></tr></thead><tbody>${[['标准差（波动）', 'std', pp], ['夏普比率', 'sharpe', n2], ['信息比率', 'info', n2]].filter(r => rs[r[1]]).map(([k, key, fm]) => `<tr><td>${k}</td>${[0, 1, 2].map(i => `<td class="r">${fm(rs[key][i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+    ${p.track ? kv([['跟踪指数', esc(p.track.index)], ['年化跟踪误差', pp(p.track.err)], ['同类平均跟踪误差', pp(p.track.avg)]]) : ''}
+    <p class="note">标准差：一年里涨跌的幅度，越小越稳。夏普比率：每承担一份波动多赚多少，越高越好，负数表示没跑赢存款。信息比率：相对指数多赚的稳定程度。跟踪误差越小，跟指数跟得越紧。最大回撤见上面。</p>`) : '';
+
+  const al = p.alloc;
+  const hold = al || p.stocks || p.bonds ? card('持仓', al ? `截至 ${esc(cnDate(al.date))}` : '', `${al ? `<div class="stats">${stat('股票', pp(al.stock))}${stat('债券', pp(al.bond))}${stat('现金', pp(al.cash))}</div>` : ''}
+    ${p.stocks ? h4(`前十大重仓股${p.stocks.via ? `（它买的 ETF ${esc(p.stocks.via)} 的持仓）` : ''}`) + list(p.stocks.items, 10) : ''}
+    ${p.bonds ? h4('前五大债券') + list(p.bonds.items, 5) : ''}
+    <p class="note">比例是占基金净值的百分比，每季度公布一次。${/联接/.test(f.name || '') ? `联接基金把九成以上的钱买了对应的 ETF，所以自身的${f.cat === 'gold' ? '股票、债券都是 0，钱在黄金 ETF 里（ETF 持有的是实物黄金）' : '股票占比很低，重仓股看 ETF 的'}。` : ''}${al && al.bond > 100 ? '债券加起来超过 100% 是借钱多买了债券，债券基金里常见。' : ''}</p>`) : '';
+
+  const feeRow = v => v == null ? null : pp(v) + ' / 年';
+  const info = card('基本信息', '', kv([
+    ['基金类型', esc(p.type)], ['风险等级', esc(p.risk)], ['基金公司', esc(p.company)], ['基金经理', esc(f.manager)],
+    ['成立日期', f.inception ? esc(f.inception) : null],
+    ['单位净值', p.nav != null ? `${p.nav.toFixed(4)}（${esc(cnDate(p.navDate))}）` : null],
+    ['累计净值', p.accNav != null ? p.accNav.toFixed(4) : null],
+    ['基金规模', f.scaleYi != null ? `${f.scaleYi.toFixed(2)} 亿元（${esc(f.scaleDate || '')}）` : null],
+    ['基金份额', p.sharesYi != null ? p.sharesYi.toFixed(2) + ' 亿份' : null],
+    ['申购状态', esc(p.buy)], ['赎回状态', esc(p.sell)], ['起购金额', p.minBuy != null ? fmt(p.minBuy) : null],
+    ['申购费率', p.buyFee != null ? `${pp(p.buyFeeNow)}（原费率 ${pp(p.buyFee)}）` : null],
+    ['管理费', feeRow(f.mgmtFee)], ['托管费', feeRow(f.custFee)], ['销售服务费', feeRow(f.salesFee)],
+    ['持有人结构', p.holders ? `机构 ${pp(p.holders.inst)} · 个人 ${pp(p.holders.person)}` : null],
+    ['天天基金评分', p.ttScore ? `${n2(p.ttScore.avg)}（${p.ttScore.parts.map(([k, v]) => esc(k) + ' ' + v).join(' · ')}）` : null],
+    ['最近分红', p.dividends && p.dividends.length ? p.dividends.map(d => `${esc(d.d)} 每10份 ${d.per10 == null ? '—' : d.per10} 元`).join('<br>') : '没有分红记录'],
+  ]) + '<p class="note">申购费是买入时收一次；管理费、托管费、销售服务费每天从净值里扣，不用另付。分红后单位净值会下降，钱没有少。</p>');
+
+  return `${stages}<div class="grid2">${val}${risk}</div><div class="grid2">${hold}${info}</div>`;
+}
 function viewFund(code, A) {
   const f = FUND[code]; if (!f) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
   const c = CAT[f.cat], sig = sigOf(f.cat, f), hold = A.advice.find(x => x.code === code);
@@ -1042,6 +1090,7 @@ function viewFund(code, A) {
       <div class="live" id="live" aria-live="polite">
         <div class="sub">${f.cat === 'cash' ? '七日年化' : '单位净值'} · ${cnDate(f.navDate) || '—'}</div>
         <div class="n bigv">${f.cat === 'cash' ? (f.yield7d != null ? f.yield7d.toFixed(3) + '%' : '—') : (f.nav != null ? f.nav.toFixed(4) : '—')}</div>
+        ${f.prof && f.prof.chg1d != null ? `<div class="sub">当日 <b class="n ${cls(f.prof.chg1d)}">${pct(f.prof.chg1d, 2)}</b>${f.prof.accNav != null ? ` · 累计净值 ${f.prof.accNav.toFixed(4)}` : ''}</div>` : ''}
         ${f.cat === 'cash' ? '' : '<div class="sub" id="live-est">正在读取实时估值…</div>'}
       </div>
     </div>
@@ -1063,6 +1112,7 @@ function viewFund(code, A) {
     <p class="note">收益和回撤按复权净值计算（分红算作再投资，口径接近支付宝，可能略有差异），截至 ${esc(cnDate(f.retDate) || '—')}；规模截至 ${esc(f.scaleDate || '—')}。</p>
   </section>
   ${f.curve && f.curve.length > 2 ? `<section class="card"><div class="card-h"><h3>近3年走势（复权净值）</h3><span class="sub">按周</span></div>${lineChart('nav', f.curve, { label: '近3年复权净值走势（看相对涨跌，数值和支付宝的单位净值不同）', fmtX: s => s.slice(0, 7), fmtTip: p => `${cnDate(p[0])}：${p[1].toFixed(4)}`, color: `var(--s-${f.cat})` })}</section>` : ''}
+  ${profileHTML(f)}
   <div class="grid2">
     <section class="card"><div class="card-h"><h3>我的判断</h3>${f.pick ? '<span class="tag pick">入选理由</span>' : '<span class="tag">备选</span>'}</div>
       <div class="thesis"><div><b>为什么${f.pick ? '选它' : '看它'}</b><span>${esc(f.why || '—')}</span></div><div><b>主要风险</b><span>${esc(f.risk || '—')}</span></div><div><b>什么时候卖</b><span>${esc((valOn() && f.exitVal) || f.exit || '—')}</span></div></div>
