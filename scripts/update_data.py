@@ -239,6 +239,142 @@ def fetch_fees(code):
 
 
 # ---------- 市场 ----------
+# ---------- 基金档案（和天天基金基金页一样的各项数值） ----------
+# 联接基金自己几乎不直接持股，重仓股看它买的那只 ETF；工银黄金 ETF 持有的是黄金，没有股票持仓。
+TARGET_ETF = {'460300': '510300', '006131': '510300', '022459': '159361', '007466': '512890',
+              '050025': '513500', '161130': '159696', '270042': '159941'}
+# 跟踪的指数在蛋卷估值表里的代码（A500 蛋卷没有估值）
+DJ_INDEX = {'460300': 'SH000300', '006131': 'SH000300', '007466': 'CSIH30269',
+            '050025': 'SP500', '161125': 'SP500', '161130': 'NDX', '270042': 'NDX'}
+RISK = {'1': '低风险', '2': '中低风险', '3': '中风险', '4': '中高风险', '5': '高风险'}
+F10 = 'https://fundf10.eastmoney.com/'
+
+
+def html_text(h):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', h).replace('&nbsp;', ' ')).strip()
+
+
+def num(s):
+    m = re.search(r'-?\d+(?:,\d{3})*(?:\.\d+)?', s or '')
+    return float(m.group().replace(',', '')) if m else None
+
+
+def first_table_rows(html):
+    """第一张表（最新一期）的各行，每行是单元格文字列表；第一行是表头。"""
+    m = re.search(r'<table[^>]*>(.*?)</table>', html, re.S)
+    if not m:
+        return []
+    rows = []
+    for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', m.group(1), re.S):
+        cells = [html_text(c) for c in re.findall(r'<t[hd][^>]*>(.*?)</t[hd]>', tr, re.S)]
+        if cells:
+            rows.append(cells)
+    return rows
+
+
+def fetch_holdings(code, kind):
+    """kind='jjcc' 前十大股票，'zqcc' 前五大债券。返回 (截止日期, [{code,name,pct}])。"""
+    src = get(f'{F10}FundArchivesDatas.aspx?type={kind}&code={code}&topline=10&year=&month=', referer=F10)
+    date = re.search(r'截止至：\s*(?:<[^>]+>\s*)*(\d{4}-\d{2}-\d{2})', src)
+    rows = first_table_rows(src)
+    if len(rows) < 2:
+        return None, []
+    head = rows[0]
+    ci = next(i for i, h in enumerate(head) if '代码' in h)
+    ni = next(i for i, h in enumerate(head) if '名称' in h)
+    pi = next(i for i, h in enumerate(head) if '占净值' in h)
+    out = []
+    for r in rows[1:11]:
+        if len(r) > pi:
+            out.append({'code': r[ci], 'name': r[ni], 'pct': num(r[pi])})
+    return (date.group(1) if date else None), out
+
+
+def fetch_profile(code):
+    """基金页上的其他数值：累计净值、日涨跌、阶段涨幅和同类排名、风险指标、持仓、分红、持有人结构等。"""
+    prof = {}
+    d = json.loads(get('https://fundmobapi.eastmoney.com/FundMApi/FundBaseTypeInformation.ashx'
+                       f'?FCODE={code}&deviceid=1&plat=Android&product=EFund&version=6.6.6'))['Datas'] or {}
+    prof.update({
+        'navDate': d.get('FSRQ'), 'nav': num(d.get('DWJZ')), 'accNav': num(d.get('LJJZ')), 'chg1d': num(d.get('RZDF')),
+        'type': d.get('FTYPE'), 'risk': RISK.get(str(d.get('RISKLEVEL'))), 'company': d.get('JJGS'),
+        'buy': d.get('SGZT'), 'sell': d.get('SHZT'), 'minBuy': num(d.get('MINSG')),
+        'buyFee': num(d.get('SOURCERATE')), 'buyFeeNow': num(d.get('RATE')),
+        'sharesYi': round(num(d.get('FEGM')) / 1e8, 2) if num(d.get('FEGM')) else None,
+        'issue': (d.get('ISSBDATE') or '')[:10] or None,
+    })
+
+    # 阶段涨幅、同类平均、沪深300、同类排名、四分位
+    src = get(f'{F10}FundArchivesDatas.aspx?type=jdzf&code={code}', referer=F10)
+    stages = []
+    for ul in re.findall(r"<ul><li class='title'>(.*?)</ul>", src, re.S):
+        lis = [html_text(x) for x in re.findall(r'<li[^>]*>(.*?)</li>', "<li>" + ul, re.S)]
+        sifen = re.search(r"class='sifen'>([^<]*)<", ul)
+        if len(lis) >= 5 and lis[0]:
+            rank = re.findall(r'\d+', lis[4])
+            stages.append({'k': lis[0], 'ret': num(lis[1]), 'avg': num(lis[2]), 'hs300': num(lis[3]),
+                           'rank': int(rank[0]) if len(rank) >= 2 else None, 'of': int(rank[1]) if len(rank) >= 2 else None,
+                           'q': (sifen.group(1).strip() if sifen else '') or None})
+    prof['stages'] = stages
+
+    # 风险指标：标准差、夏普比率、信息比率（近1/2/3年），跟踪误差
+    src = get(f'{F10}tsdata_{code}.html', referer=F10)
+    for t in re.findall(r'<table[^>]*>(.*?)</table>', src, re.S):
+        tx = html_text(t)
+        if tx.startswith('基金风险指标'):
+            risk = {}
+            for name, key in (('标准差', 'std'), ('夏普比率', 'sharpe'), ('信息比率', 'info')):
+                m = re.search(name + r'((?:\s+-?[\d.]+%?|\s+--)+)', tx)
+                if m:
+                    risk[key] = [num(x) for x in m.group(1).split()]
+            prof['riskStats'] = risk
+        elif tx.startswith('跟踪指数'):
+            m = re.match(r'跟踪指数 年化跟踪误差 同类平均跟踪误差 (.+?) (-?[\d.]+%|--) (-?[\d.]+%|--)', tx)
+            if m:
+                prof['track'] = {'index': m.group(1), 'err': num(m.group(2)), 'avg': num(m.group(3))}
+
+    # 资产配置、持有人结构、天天基金评分（基金页 js 里）
+    pz = get(f'https://fund.eastmoney.com/pingzhongdata/{code}.js?v={int(time.time())}')
+    aa = js_var(pz, 'Data_assetAllocation')
+    if isinstance(aa, dict) and aa.get('categories'):
+        last = {s['name']: s['data'][-1] for s in aa.get('series', []) if s.get('data')}
+        prof['alloc'] = {'date': aa['categories'][-1], 'stock': last.get('股票占净比'), 'bond': last.get('债券占净比'),
+                         'cash': last.get('现金占净比'), 'netYi': last.get('净资产')}
+    hs = js_var(pz, 'Data_holderStructure')
+    if isinstance(hs, dict) and hs.get('categories'):
+        last = {s['name']: s['data'][-1] for s in hs.get('series', []) if s.get('data')}
+        prof['holders'] = {'date': hs['categories'][-1], 'inst': last.get('机构持有比例'), 'person': last.get('个人持有比例')}
+    pe = js_var(pz, 'Data_performanceEvaluation')
+    if isinstance(pe, dict) and pe.get('avr') not in (None, '', '--'):
+        prof['ttScore'] = {'avg': num(str(pe['avr'])), 'parts': [[c, v] for c, v in zip(pe.get('categories') or [], pe.get('data') or [])]}
+
+    # 持仓：股票前十（联接基金看它买的 ETF），债券前五
+    holder = TARGET_ETF.get(code, code)
+    date, stocks = fetch_holdings(holder, 'jjcc')
+    if stocks:
+        prof['stocks'] = {'date': date, 'via': holder if holder != code else None, 'items': stocks}
+    date, bonds = fetch_holdings(code, 'zqcc')
+    if bonds and (prof.get('alloc') or {}).get('bond'):   # 最新一期没有债券时，不显示更早一期的债券
+        prof['bonds'] = {'date': date, 'items': bonds[:5]}
+
+    # 分红记录（最近 5 次）
+    src = get(f'{F10}fhsp_{code}.html', referer=F10)
+    divs = []
+    for t in re.findall(r'<table[^>]*>(.*?)</table>', src, re.S):
+        if '每10份分红' not in t and '每份分红' not in t:
+            continue
+        for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', t, re.S)[1:6]:
+            c = [html_text(x) for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+            if len(c) >= 4 and re.match(r'\d{4}-\d{2}-\d{2}', c[2]):
+                cash = re.search(r'派现金\s*([\d.]+)', c[3])
+                divs.append({'d': c[2], 'per10': float(cash.group(1)) if cash else None})
+        break
+    prof['dividends'] = divs
+    if code in DJ_INDEX:
+        prof['djIndex'] = DJ_INDEX[code]
+    return {k: v for k, v in prof.items() if v not in (None, [], {})}
+
+
 def fetch_valuations():
     src = get('https://danjuanfunds.com/djapi/index_eva/dj', referer='https://danjuanfunds.com/djmodule/value-center')
     items = json.loads(src)['data']['items']
@@ -263,6 +399,16 @@ def fetch_valuations():
             'date': date, 'src': 'https://danjuanfunds.com/djmodule/value-center'
         }
     status['valuationCodes'] = ','.join(sorted(str(it.get('index_code')) for it in items))[:2000]
+    idx = {}
+    for it in items:
+        c = it.get('index_code')
+        if c not in set(DJ_INDEX.values()):
+            continue
+        r = lambda k, m=1: round(float(it[k]) * m, 2) if it.get(k) not in (None, 0) else None
+        idx[c] = {'name': it.get('name'), 'pe': r('pe'), 'pePct': r('pe_percentile', 100), 'pb': r('pb'),
+                  'pbPct': r('pb_percentile', 100), 'dy': r('yeild', 100), 'roe': r('roe', 100),
+                  'eva': {'low': '低估', 'mid': '正常', 'high': '高估'}.get(it.get('eva_type'))}
+    out['idxVal'] = idx
     return out
 
 
@@ -401,6 +547,12 @@ def main():
             for k in ('mgmtFee', 'custFee', 'salesFee', 'limit', 'limitDate'):
                 if k not in f and k in seed_funds.get(code, {}):
                     f[k] = seed_funds[code][k]
+        try:
+            prof = fetch_profile(code)
+            f['prof'] = prof
+            status[f'prof:{code}'] = 'ok'
+        except Exception as e:  # noqa: BLE001
+            status[f'prof:{code}'] = f'failed: {e}'   # 抓不到时保留上次的档案
         f['code'] = code
         funds.append(f)
         time.sleep(0.5)
@@ -409,7 +561,7 @@ def main():
     try:
         val = fetch_valuations()
         for k, v in val.items():
-            market[k] = merge(market.get(k), v)
+            market[k] = merge(market.get(k), v) if k != 'idxVal' else (v or market.get(k))
         need = [k for k in ('hs300', 'divLowVol', 'sp500', 'ndx') if k not in val]
         status['valuation'] = 'ok' if not need else ('failed: empty' if not val else 'partial: 缺 ' + ','.join(need))
     except Exception as e:  # noqa: BLE001
