@@ -711,6 +711,18 @@ function fetchLive(code) {
   return liveQueue;
 }
 
+/* 盘中参考：东方财富行情 JSONP，取一只 ETF 或指数的最新价和涨跌幅 */
+function fetchRef(secid) {
+  return new Promise(resolve => {
+    const cb = 'mref' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script'); let done = false;
+    const finish = v => { if (done) return; done = true; delete window[cb]; s.remove(); resolve(v); };
+    window[cb] = d => { const x = d && d.data && d.data.diff && d.data.diff[0]; finish(x && typeof x.f3 === 'number' ? { name: x.f14, chg: x.f3, t: x.f124 } : null); };
+    s.onerror = () => finish(null); setTimeout(() => finish(null), 6000);
+    s.src = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&ut=bd1d9ddb04089700cf9c27f6f7426281&fields=f12,f14,f2,f3,f124&secids=${secid}&cb=${cb}`;
+    document.head.appendChild(s);
+  });
+}
+
 /* ================= 图表 ================= */
 function donut(segs, size, stroke, top, bot) {
   const r = (size - stroke) / 2, Cc = 2 * Math.PI * r, tot = segs.reduce((a, s) => a + s.v, 0) || 1; let off = 0;
@@ -1024,7 +1036,7 @@ function viewFunds() {
       <div class="s n">${f.code} · ${CAT[f.cat].n} · 同类第 ${f.rank}/${f.peers}${totalFee(f) != null ? ` · 年费率 ${totalFee(f)}%` : ''}</div>
       <div class="s rt">评分</div>
     </a>`).join('')}</div></section>
-  <p class="note">评分是同一类基金之间的相对打分（同类第一不一定很好，最后一名也不一定差），只看费率、规模、长期收益和回撤，不看最近涨了多少。过去涨得多，不代表以后还会涨，也不是多买的理由。数据截至 ${esc(DATA.updated)}，点进基金可以看收益、回撤和盘中实时估值。</p>
+  <p class="note">评分是同一类基金之间的相对打分（同类第一不一定很好，最后一名也不一定差），只看费率、规模、长期收益和回撤，不看最近涨了多少。过去涨得多，不代表以后还会涨，也不是多买的理由。数据截至 ${esc(DATA.updated)}，点进基金可以看收益、回撤、估值、持仓和盘中涨跌。</p>
   </div>`;
 }
 
@@ -1091,7 +1103,7 @@ function viewFund(code, A) {
         <div class="sub">${f.cat === 'cash' ? '七日年化' : '单位净值'} · ${cnDate(f.navDate) || '—'}</div>
         <div class="n bigv">${f.cat === 'cash' ? (f.yield7d != null ? f.yield7d.toFixed(3) + '%' : '—') : (f.nav != null ? f.nav.toFixed(4) : '—')}</div>
         ${f.prof && f.prof.chg1d != null ? `<div class="sub">当日 <b class="n ${cls(f.prof.chg1d)}">${pct(f.prof.chg1d, 2)}</b>${f.prof.accNav != null ? ` · 累计净值 ${f.prof.accNav.toFixed(4)}` : ''}</div>` : ''}
-        ${f.cat === 'cash' ? '' : '<div class="sub" id="live-est">正在读取实时估值…</div>'}
+        ${(C.liveRef || {})[f.code] ? '<div class="sub" id="live-est">正在读取盘中涨跌…</div>' : ''}
       </div>
     </div>
     <div class="stats">
@@ -1135,12 +1147,14 @@ function viewFund(code, A) {
   </div>`;
 }
 function loadLive(code) {
-  const el = $('#live-est'); if (!el) return;
-  fetchLive(code).then(d => {
+  const el = $('#live-est'), secid = (C.liveRef || {})[code]; if (!el || !secid) return;
+  fetchRef(secid).then(d => {
     const e = $('#live-est'); if (!e || location.hash !== '#fund-' + code) return;
-    if (!d || d.gsz == null) { e.textContent = '暂时读不到实时估值，点“在天天基金查看”。'; return; }
-    const ch = parseFloat(d.gszzl);
-    e.innerHTML = `实时估值 <b class="n ${cls(ch)}">${(+d.gsz).toFixed(4)}（${pct(ch, 2)}）</b> · ${esc(String(d.gztime || '').slice(5))}`;
+    if (!d) { e.textContent = '暂时读不到盘中涨跌，点“在天天基金查看”。'; return; }
+    const us = secid.startsWith('100.'), when = new Date(d.t * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    e.innerHTML = `盘中参考：${esc(us ? '美股' + d.name : d.name)} <b class="n ${cls(d.chg)}">${pct(d.chg, 2)}</b> · ${esc(when)}`;
+    e.title = us ? '基金按美股收盘价算净值，晚一天公布。这是指数的最新涨跌，接近但不等于基金的涨跌（还有汇率影响）。'
+      : '基金今天的净值晚上才公布。这是它买的 ETF 的实时涨跌，接近但不等于基金今天的涨跌。';
   });
 }
 
@@ -2144,7 +2158,7 @@ async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* 不支持就算了 */ }
   computeSignals(); scoreAll();
   $('#datestamp').textContent = '数据更新：' + (DATA.updated || '—');
-  $('#sidefoot').textContent = `数据更新：${DATA.updated || '—'}。净值、估值每个交易日自动更新，基金详情页显示盘中实时估值。`;
+  $('#sidefoot').textContent = `数据更新：${DATA.updated || '—'}。净值、估值每个交易日自动更新，基金详情页显示跟踪的 ETF 或指数的盘中涨跌。`;
   render(true);
   syncPull().then(() => { if (location.hash === '#me') render(true); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(); });
