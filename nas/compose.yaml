@@ -1,0 +1,15 @@
+services:
+  money:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    user: "${NAS_UID:-1000}:${NAS_GID:-10}"
+    command: ["python", "-u", "/app/server.py"]
+    environment:
+      SITE: https://hailloe.github.io/Money
+      DATA_DIR: /data
+      PORT: "8090"
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./data:/data

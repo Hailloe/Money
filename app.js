@@ -92,7 +92,46 @@ let P = STORE.profiles[STORE.current];
 let storageOk = true;
 function save() {
   try { localStorage.setItem(LS, JSON.stringify(STORE)); storageOk = true; } catch (e) { storageOk = false; }
+  syncMark();
 }
+/* ===== NAS 同步：在 NAS 地址打开时，持仓存到 NAS，手机和电脑看到同一份。以最后一次保存为准。 ===== */
+const SYNC_ON = !/github\.io$|^$/.test(location.hostname) && location.protocol.startsWith('http');
+let SY = { rev: 0, at: 0, sent: '', dirtyAt: 0 }, syncReady = false, syncState = '', syncTimer = 0;
+try { Object.assign(SY, JSON.parse(localStorage.getItem('money.sync') || '{}')); } catch (e) { /* 没有就从头开始 */ }
+const syncKeep = () => { try { localStorage.setItem('money.sync', JSON.stringify(SY)); } catch (e) { /* 存不了就算了 */ } };
+const allExample = () => Object.values(STORE.profiles).every(p => p.example || !p.items.length);
+function syncMark() {
+  if (!SYNC_ON) return;
+  if (JSON.stringify(STORE) !== SY.sent && !SY.dirtyAt) { SY.dirtyAt = Date.now(); syncKeep(); }
+  if (syncReady) { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 1500); }
+}
+async function syncPush() {
+  const sent = JSON.stringify(STORE);
+  if (sent === SY.sent) { SY.dirtyAt = 0; syncKeep(); return; }
+  try {
+    const r = await fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"data":' + sent + '}' });
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    SY = { rev: j.rev, at: j.at, sent, dirtyAt: JSON.stringify(STORE) === sent ? 0 : SY.dirtyAt };
+    syncState = 'ok';
+  } catch (e) { syncState = 'off'; }
+  syncKeep();
+}
+async function syncPull() {
+  if (!SYNC_ON) return;
+  let j;
+  try { const r = await fetch('/api/state', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); j = await r.json(); } catch (e) { syncState = 'off'; return; }
+  syncReady = true; syncState = 'ok';
+  if (!j.data) { if (!allExample()) await syncPush(); return; }   // NAS 上还没有：本机有真实持仓就传上去
+  if (j.rev === SY.rev || (SY.dirtyAt && SY.rev && SY.dirtyAt > j.at)) { if (SY.dirtyAt) await syncPush(); return; }   // 本机的更新
+  const s = cleanStore(j.data); if (!s) return;
+  if (!SY.rev && !allExample()) lsSet('money.v1.beforeSync', JSON.stringify(STORE));   // 第一次同步前本机已有的持仓留一份
+  STORE = s; P = STORE.profiles[STORE.current];
+  try { localStorage.setItem(LS, JSON.stringify(STORE)); } catch (e) { /* 存不了也先用着 */ }
+  SY = { rev: j.rev, at: j.at, sent: JSON.stringify(STORE), dirtyAt: 0 }; syncKeep();
+  holdEdit = holdDel = meEdit = null; DRAFT = {}; render(true);
+}
+const syncNote = () => !SYNC_ON ? '' : `<p class="note">NAS 同步：${syncState === 'ok' ? `已连上，${SY.at ? '最后保存在 ' + new Date(SY.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'NAS 上还没有持仓'}。手机和电脑用 NAS 地址打开，看到的是同一份。` : '暂时连不上 NAS，改动先存在这台设备上，连上后自动同步。'}</p>`;
 function touchPortfolio() {
   P.example = false;
   // 本月计划锁定以后、还没打卡记账时改了持仓：问一句是买完更新的，还是刚录入原来就有的
@@ -1278,8 +1317,8 @@ function viewMe() {
   </div>
 
   <section class="card" id="me-backup">
-    <div class="card-h"><h3>备份与换设备</h3><span class="sub">数据只存在这台设备的浏览器里</span></div>
-    ${backupWarn(true)}
+    <div class="card-h"><h3>备份与换设备</h3><span class="sub">${SYNC_ON && SY.rev ? '持仓同步在 NAS 上' : '数据只存在这台设备的浏览器里'}</span></div>
+    ${syncNote()}${backupWarn(true)}
     <p class="note">换手机、换 iPad，或者清理浏览器之前，先导出一份。到新设备上导入，就能接着用。导出内容包括所有用户。</p>
     <div class="btnrow"><button class="btn" type="button" data-export>导出备份</button><button class="btn ghost" type="button" data-import>导入备份</button><input type="file" id="import-file" accept=".json,application/json" hidden></div>
     <textarea id="backup-text" class="backup" hidden readonly aria-label="备份内容"></textarea>
@@ -1334,7 +1373,7 @@ const importHint = () => P.example && standalone() && Object.keys(STORE.profiles
 function backupWarn(inMe) {
   const last = lsGet('money.exp'), age = daysSince(last), stale = age > 30;
   const first = (P.history[0] || {}).d || today(), waited = daysSince(first) >= (iosTab() ? 1 : 7);   // 刚开始录持仓时先不提醒
-  if (!inMe && (P.example || !P.items.length || !waited || !(stale || iosTab()) || daysSince(lsGet('money.expSnooze')) < 7)) return '';
+  if (!inMe && (SY.rev || P.example || !P.items.length || !waited || !(stale || iosTab()) || daysSince(lsGet('money.expSnooze')) < 7)) return '';
   const parts = [];
   if (iosTab()) parts.push('你是在 Safari 里打开的：一周不打开本网站，iPhone 可能会自动清掉这里的数据。从主屏幕打开更安全，但主屏幕上的和 Safari 里的数据是分开的，所以按这个顺序做：① 先点“导出备份” ② 再点“分享 → 添加到主屏幕” ③ 从主屏幕打开，到“我的 → 备份与换设备 → 导入备份”导入一次。');
   parts.push(last && /^\d{4}-\d{2}-\d{2}$/.test(last) ? `上次导出备份是 ${cnDate(last)}${stale ? `，已经 ${age} 天了，建议再导出一份` : ''}。` : '还没导出过备份。数据只在这台设备上，清理浏览器、换手机就没了。');
@@ -2057,6 +2096,8 @@ async function boot() {
   $('#datestamp').textContent = '数据更新：' + (DATA.updated || '—');
   $('#sidefoot').textContent = `数据更新：${DATA.updated || '—'}。净值、估值每个交易日自动更新，基金详情页显示盘中实时估值。`;
   render(true);
+  syncPull().then(() => { if (location.hash === '#me') render(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(); });
   if (aiDue() && P.aiFail !== today()) setTimeout(() => runAI('review', { silent: true }), 1500);   // 定时分析
 }
 boot();

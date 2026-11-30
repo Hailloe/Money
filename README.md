@@ -40,6 +40,16 @@
 - iPhone / iPad：用 Safari 打开网址 → 点“分享” → “添加到主屏幕”
 - 安卓：用 Chrome 打开 → 右上角菜单 → “添加到主屏幕”
 
+### 手机和电脑同步持仓（NAS）
+- 在家：打开 <http://192.168.1.140:8090/>。
+- 在外面：先在手机上打开 Tailscale，再打开 <http://maili.taila58847.ts.net:8090/>。
+- 用这两个地址打开时，持仓存到 NAS，手机和电脑看到的是同一份，改完约 2 秒自动保存。打开页面、切回页面时自动拉最新的。
+- 两台设备都改了时，以最后保存的为准。NAS 上留着最近 100 个旧版本（`/volume1/docker/MoneySync/data/history/`）。
+- 连不上 NAS 时照常用本机数据，下次连上再同步。
+- 第一次同步：NAS 上还没有持仓时，第一台打开的设备会把自己的持仓传上去。所以先用录好持仓的那台设备打开。之后其他设备打开时会换成 NAS 上的持仓，本机原来的持仓留在浏览器的 `money.v1.beforeSync` 里。
+- 用 `hailloe.github.io/Money/` 打开时不同步，和以前一样只存在本机。
+- NAS 服务在 `nas/`（`server.py` + `compose.yaml`），部署在 NAS 的 `/volume1/docker/MoneySync`。它同时把 GitHub Pages 上的网页转发出来，所以网页更新后 NAS 地址自动是新版，不用重新部署。改了 `server.py` 才需要复制到 NAS，再运行 `docker compose -p moneysync up -d --force-recreate`。
+
 ---
 
 ## 年化目标 5%–10%
@@ -101,6 +111,7 @@
 | `app.js` | 页面和规则引擎 | 改功能时才动 |
 | `style.css` | 苹果 Mac / iOS 风格的样式，浅色深色两套 | 改外观时才动 |
 | `index.html` | 页面骨架 | 一般不用改 |
+| `nas/` | NAS 上的持仓同步服务（见“手机和电脑同步持仓”） | 一般不用改 |
 
 ---
 
