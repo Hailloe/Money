@@ -1227,13 +1227,13 @@ function viewFund(code, A) {
 const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(code) ? 'nav.' + code : null);
 const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
 const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
-/* 不在选基名单里的持仓：只显示金额、盘中涨跌、MACD 和成交量 */
+/* 不在选基名单里的持仓和只观察的基金：只显示金额、盘中涨跌、MACD 和成交量 */
 function viewChart(code) {
   const it = P.items.find(i => i.code === code); if (!macdRef(code)) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
   return `<div class="view">
   <button class="back" type="button" data-back>‹ 返回</button>
   <section class="card">
-    <div class="fhead"><div class="fname"><h2>${esc(it && it.name || code)}</h2><div class="sub n">${esc(code)} · 不在选基名单里</div></div>
+    <div class="fhead"><div class="fname"><h2>${esc(it && it.name || ((C.watch || []).find(w => w[0] === code) || [])[1] || code)}</h2><div class="sub n">${esc(code)} · ${it ? '不在选基名单里' : '只观察，没有持有'}</div></div>
       <div class="live">${it ? `<div class="sub">持有金额</div><div class="n bigv">${fmt(it.amount)}</div><div class="sub">持有收益 <b class="n ${cls(it.profit)}">${signed(it.profit)}</b></div>` : ''}
         ${(C.liveRef || {})[code] ? '<div class="sub" id="live-est">正在读取盘中涨跌…</div>' : ''}</div></div>
     <div class="btnrow"><a class="btn" href="https://fund.eastmoney.com/${esc(code)}.html" target="_blank" rel="noopener">在天天基金查看 ↗</a></div>
@@ -1421,6 +1421,10 @@ function viewHoldings(A) {
       : `<div class="kvrow"><span class="muted">银行卡里等着投的钱</span><b class="n">${fmt(P.reserve || 0)}</b><button class="btn sm ghost" type="button" data-hold="resedit">编辑</button></div>`}
       <p class="note">${valOn() ? '估值贵少买、' : ''}限购买不进、卖出后没地方买的钱。每月打卡“全部照做”时自动记在这里；攒得比较多时（超过持仓加这笔钱的 ${C.rules.reserveDeployPct || 5}%），系统每月投回一部分，一个月最多一个月的定投额。<b>只算准备拿来投资、3 年内不用的钱；生活费和应急钱（建议留 3–6 个月开支）不要算进来。</b></p></div>`}
   </section>
+  ${(C.watch || []).length ? `<section class="card">
+    <div class="card-h"><h3>观察</h3><span class="sub">没买，只看行情和 MACD</span></div>
+    <div class="rows">${C.watch.map(([c, n]) => `<div class="row static"><div class="t"><a class="ell plain" href="#chart-${c}">${esc(n)}</a><span class="codeline">${codeChip(c)}</span></div></div>`).join('')}</div>
+  </section>` : ''}
   <section class="card">
     <div class="card-h"><h3>添加基金</h3><span class="sub n">${P.example ? '示例不算' : n > max ? `${n} 只（上限 ${max} 只）` : `${n}/${max} 只`}</span></div>
     ${full ? `<p class="note">${n > max ? `现在有 ${n} 只，超过了 ${max} 只（可能是导入的旧数据）。“买卖分析”会告诉你合并哪只，合并完再删掉。` : `已经有 ${max} 只了，最多 ${max} 只。`}新手拿 5 只就够分散：沪深300、红利低波、标普500、纳指100、中短债。想换一只，先在上面的清单里删掉一只。</p>` : `

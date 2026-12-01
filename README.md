@@ -268,6 +268,7 @@
 - 基金净值、规模、经理：天天基金 `fund.eastmoney.com/pingzhongdata/{代码}.js`
 - 盘中参考涨跌：东方财富行情 `push2.eastmoney.com/api/qt/ulist.np/get`（JSONP），每只基金对应哪只 ETF 或指数见 `config.js` 的 `liveRef`
 - MACD（日线，12/26/9）和成交量：东方财富 K 线 `push2his.eastmoney.com/api/qt/stock/kline/get`，每次数据更新时抓 `liveRef` 和 `volRef` 里每只 ETF 或指数最近 250 个交易日的收盘价和成交量，存在 `data.json` 的 `market.kline`（这个接口在浏览器里经常断开，所以不在网页里实时读）。成交量对 A 股 ETF 看它跟踪的指数，见 `config.js` 的 `volRef`。不在选基名单里的持仓，只要在 `liveRef` 里配了 ETF（或者是 `navMacd` 里的主动基金，按累计净值算），在持仓里点名字就能打开一个只有金额、盘中涨跌、MACD 和成交量的页面
+- 只观察、没买的基金写在 `config.js` 的 `watch`（同时要在 `liveRef` 里配 ETF 行情代码），会出现在“持仓”页的“观察”卡片里，点进去是同一个页面。现在放的是四只半导体：芯片、科创芯片、半导体设备、科创半导体材料设备。
 - 指数估值（市盈率、百分位、股息率）：蛋卷基金指数估值，包括沪深300、红利低波、标普500、纳指100
 - 中国 10 年期国债收益率：东方财富数据中心
 - 美国 10 年期国债收益率：美国财政部官网每日收益率曲线（备用：FRED DGS10）
