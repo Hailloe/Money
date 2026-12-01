@@ -711,15 +711,29 @@ function fetchLive(code) {
   return liveQueue;
 }
 
-/* 盘中参考：东方财富行情 JSONP，取一只 ETF 或指数的最新价和涨跌幅 */
-function fetchRef(secid) {
+/* 东方财富行情 JSONP：每次用不同的回调名，可以同时请求多个 */
+function emJsonp(url) {
   return new Promise(resolve => {
     const cb = 'mref' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script'); let done = false;
     const finish = v => { if (done) return; done = true; delete window[cb]; s.remove(); resolve(v); };
-    window[cb] = d => { const x = d && d.data && d.data.diff && d.data.diff[0]; finish(x && typeof x.f3 === 'number' ? { name: x.f14, chg: x.f3, t: x.f124 } : null); };
-    s.onerror = () => finish(null); setTimeout(() => finish(null), 6000);
-    s.src = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&ut=bd1d9ddb04089700cf9c27f6f7426281&fields=f12,f14,f2,f3,f124&secids=${secid}&cb=${cb}`;
-    document.head.appendChild(s);
+    window[cb] = d => finish(d && d.data); s.onerror = () => finish(null); setTimeout(() => finish(null), 6000);
+    s.src = url + '&cb=' + cb; document.head.appendChild(s);
+  });
+}
+/* 盘中参考：一只 ETF 或指数的最新价和涨跌幅 */
+function fetchRef(secid) {
+  return emJsonp(`https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&ut=bd1d9ddb04089700cf9c27f6f7426281&fields=f12,f14,f2,f3,f124&secids=${secid}`)
+    .then(d => { const x = d && d.diff && d.diff[0]; return x && typeof x.f3 === 'number' ? { name: x.f14, chg: x.f3, t: x.f124 } : null; });
+}
+/* MACD(12,26,9)：用 ETF 或指数最近 250 个交易日的日线收盘价计算。K 线接口时常断开连接，失败时最多再试两次 */
+function fetchMacd(secid, tries = 3) {
+  return emJsonp(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b`).then(d => {
+    if (!d && tries > 1) return new Promise(r => setTimeout(r, 800)).then(() => fetchMacd(secid, tries - 1));
+    const ks = d && d.klines; if (!ks || ks.length < 60) return null;
+    const ema = (xs, n) => { const k = 2 / (n + 1); let e = xs[0]; return xs.map(x => (e = x * k + e * (1 - k))); };
+    const dates = ks.map(k => k.split(',')[0]), close = ks.map(k => +k.split(',')[1]);
+    const e12 = ema(close, 12), e26 = ema(close, 26), dif = close.map((_, i) => e12[i] - e26[i]), dea = ema(dif, 9);
+    return { name: d.name, rows: dates.map((t, i) => ({ t, dif: dif[i], dea: dea[i], h: 2 * (dif[i] - dea[i]) })) };
   });
 }
 
@@ -776,6 +790,22 @@ function lineChart(id, pts, opts) {
   return `<div class="tbox"><svg id="${id}" class="line" viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="${esc(opts.label || '走势图')}">${g}</svg></div>`;
 }
 const LINE = {};
+/* MACD 图：红绿柱 + DIF、DEA 两条线 */
+function macdChart(rows) {
+  const Wd = 640, h = 190, pad = { l: 52, r: 12, t: 12, b: 24 }, iw = Wd - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const m = Math.max(...rows.map(r => Math.max(Math.abs(r.dif), Math.abs(r.dea), Math.abs(r.h)))) * 1.08 || 1;
+  const slot = iw / rows.length, x = i => pad.l + slot * (i + .5), y = v => pad.t + ih * (m - v) / (2 * m), fm = macdFmt;
+  let g = '';
+  [m, m / 2, 0, -m / 2, -m].forEach(v => g += `<line x1="${pad.l}" x2="${Wd - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${v === 0 ? 'stroke-width="1.2"' : ''}/><text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" style="fill:var(--faint)">${fm(v)}</text>`);
+  [0, Math.floor((rows.length - 1) / 2), rows.length - 1].forEach((i, n) => g += `<text x="${x(i)}" y="${h - 6}" text-anchor="${n === 0 ? 'start' : n === 2 ? 'end' : 'middle'}" style="fill:var(--faint)">${rows[i].t.slice(5)}</text>`);
+  const bw = Math.max(1, slot * .6);
+  rows.forEach((r, i) => g += `<rect x="${x(i) - bw / 2}" y="${Math.min(y(0), y(r.h))}" width="${bw}" height="${Math.max(.5, Math.abs(y(r.h) - y(0)))}" fill="${r.h >= 0 ? 'var(--up)' : 'var(--down)'}" opacity=".7" pointer-events="none"/>`);
+  const path = k => rows.map((r, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(r[k]).toFixed(1)).join(' ');
+  g += `<path d="${path('dif')}" fill="none" stroke="var(--fg)" stroke-width="1.6"/><path d="${path('dea')}" fill="none" stroke="var(--warn)" stroke-width="1.6"/>`;
+  rows.forEach((r, i) => g += `<rect x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent" data-tip="${esc(`${r.t}　DIF ${fm(r.dif)}　DEA ${fm(r.dea)}　柱 ${fm(r.h)}`)}"/>`);
+  return `<div class="tbox"><svg viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="MACD 图，红柱为 DIF 在 DEA 上方，绿柱为下方">${g}</svg></div>`;
+}
+const macdFmt = v => v === 0 ? '0' : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(Math.abs(v) >= 1 ? 2 : 4);
 function scoreBar(v, color) {
   return `<div class="sbar"><div><i style="width:${v}%;background:${color || 'var(--brand)'}"></i></div><span class="n">${v}</span></div>`;
 }
@@ -1124,6 +1154,7 @@ function viewFund(code, A) {
     <p class="note">收益和回撤按复权净值计算（分红算作再投资，口径接近支付宝，可能略有差异），截至 ${esc(cnDate(f.retDate) || '—')}；规模截至 ${esc(f.scaleDate || '—')}。</p>
   </section>
   ${f.curve && f.curve.length > 2 ? `<section class="card"><div class="card-h"><h3>近3年走势（复权净值）</h3><span class="sub">按周</span></div>${lineChart('nav', f.curve, { label: '近3年复权净值走势（看相对涨跌，数值和支付宝的单位净值不同）', fmtX: s => s.slice(0, 7), fmtTip: p => `${cnDate(p[0])}：${p[1].toFixed(4)}`, color: `var(--s-${f.cat})` })}</section>` : ''}
+  ${(C.liveRef || {})[f.code] ? '<section class="card" id="macd"><div class="card-h"><h3>MACD（日线）</h3><span class="sub">12 · 26 · 9</span></div><p class="note">正在读取…</p></section>' : ''}
   ${profileHTML(f)}
   <div class="grid2">
     <section class="card"><div class="card-h"><h3>我的判断</h3>${f.pick ? '<span class="tag pick">入选理由</span>' : '<span class="tag">备选</span>'}</div>
@@ -1146,8 +1177,28 @@ function viewFund(code, A) {
   </section>
   </div>`;
 }
+function loadMacd(code, secid) {
+  fetchMacd(secid).then(d => {
+    const e = $('#macd'); if (!e || location.hash !== '#fund-' + code) return;
+    const head = e.querySelector('.card-h').outerHTML;
+    if (!d) { e.innerHTML = head + '<p class="note">暂时读不到 K 线数据，稍后再打开。</p>'; return; }
+    const rs = d.rows, L = rs[rs.length - 1], P = rs[rs.length - 2], us = secid.startsWith('100.');
+    let ci = rs.length - 1; while (ci > 0 && (rs[ci].h >= 0) === (rs[ci - 1].h >= 0)) ci--;
+    const cross = ci > 0 ? `最近一次${rs[ci].h >= 0 ? '金叉' : '死叉'}：${rs[ci].t}（${rs.length - 1 - ci ? rs.length - 1 - ci + ' 个交易日前' : '最近一个交易日'}）` : '';
+    const bar = (L.h >= 0) !== (P.h >= 0) ? (L.h >= 0 ? '由绿柱翻成红柱' : '由红柱翻成绿柱') : (L.h >= 0 ? '红柱' : '绿柱') + '比前一天' + (Math.abs(L.h) > Math.abs(P.h) ? '变长' : '缩短');
+    e.innerHTML = head + `<div class="stats">
+      <div class="stat"><span class="k">DIF</span><span class="v n">${macdFmt(L.dif)}</span></div>
+      <div class="stat"><span class="k">DEA</span><span class="v n">${macdFmt(L.dea)}</span></div>
+      <div class="stat"><span class="k">柱</span><span class="v n ${cls(L.h)}">${macdFmt(L.h)}</span></div>
+    </div>
+    <p class="sub">${bar}，DIF 在 0 轴${L.dif >= 0 ? '上方' : '下方'}。${cross}</p>
+    ${macdChart(rs.slice(-120))}
+    <p class="note">按${esc(us ? '美股' + d.name : d.name)}的日线收盘价计算，截至 ${L.t}${us ? '' : '，交易时间内最后一根是当天的实时价'}。DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。MACD 只看过去的价格，经常发出假信号；组合按比例再平衡，不按它买卖。</p>`;
+  });
+}
 function loadLive(code) {
   const el = $('#live-est'), secid = (C.liveRef || {})[code]; if (!el || !secid) return;
+  loadMacd(code, secid);
   fetchRef(secid).then(d => {
     const e = $('#live-est'); if (!e || location.hash !== '#fund-' + code) return;
     if (!d) { e.textContent = '暂时读不到盘中涨跌，点“在天天基金查看”。'; return; }
