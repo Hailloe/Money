@@ -105,10 +105,22 @@ function syncMark() {
   if (JSON.stringify(STORE) !== SY.sent && !SY.dirtyAt) { SY.dirtyAt = Date.now(); syncKeep(); }
   if (syncReady) { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 1500); }
 }
-async function syncPush() {
-  const sent = JSON.stringify(STORE);
+async function syncPush(srv) {
+  let sent = JSON.stringify(STORE), merged = false;
   if (sent === SY.sent) { SY.dirtyAt = 0; syncKeep(); return; }
   try {
+    if (!srv) { const r = await fetch('/api/state', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); srv = await r.json(); }
+    // 别的设备（比如家人的手机）在这期间保存过：以 NAS 上的为底，只放进本机改过的用户，别人的改动不会被覆盖
+    const base = srv.data && srv.rev !== SY.rev && SY.rev ? cleanStore(srv.data) : null;
+    if (base) {
+      let old = {}; try { old = JSON.parse(SY.sent).profiles || {}; } catch (e) { /* 没有上次的就全部算改过 */ }
+      Object.keys(STORE.profiles).forEach(id => { if (JSON.stringify(STORE.profiles[id]) !== JSON.stringify(old[id])) base.profiles[id] = STORE.profiles[id]; });
+      Object.keys(old).forEach(id => { if (!STORE.profiles[id]) delete base.profiles[id]; });
+      if (!Object.keys(base.profiles).length) return;
+      base.current = base.profiles[STORE.current] ? STORE.current : Object.keys(base.profiles)[0];
+      STORE = base; P = STORE.profiles[STORE.current]; merged = true; sent = JSON.stringify(STORE);
+      try { localStorage.setItem(LS, sent); } catch (e) { /* 存不了也先用着 */ }
+    }
     const r = await fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"data":' + sent + '}' });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
@@ -116,6 +128,7 @@ async function syncPush() {
     syncState = 'ok';
   } catch (e) { syncState = 'off'; }
   syncKeep();
+  if (merged) { holdEdit = holdDel = meEdit = null; DRAFT = {}; render(true); }
 }
 async function syncPull() {
   if (!SYNC_ON) return;
@@ -123,9 +136,11 @@ async function syncPull() {
   try { const r = await fetch('/api/state', { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); j = await r.json(); } catch (e) { syncState = 'off'; return; }
   syncReady = true; syncState = 'ok';
   if (!j.data) { if (!allExample()) await syncPush(); return; }   // NAS 上还没有：本机有真实持仓就传上去
-  if (j.rev === SY.rev || (SY.dirtyAt && SY.rev && SY.dirtyAt > j.at)) { if (SY.dirtyAt) await syncPush(); return; }   // 本机的更新
+  if (SY.rev && JSON.stringify(STORE) !== SY.sent) { await syncPush(j); return; }   // 本机有没传上去的改动：和 NAS 上的按用户合并后再传
+  if (j.rev === SY.rev) return;
   const s = cleanStore(j.data); if (!s) return;
   if (!SY.rev && !allExample()) lsSet('money.v1.beforeSync', JSON.stringify(STORE));   // 第一次同步前本机已有的持仓留一份
+  if (s.profiles[STORE.current]) s.current = STORE.current;   // 每台设备记住自己正在看的用户，不跟着别的设备切换
   STORE = s; P = STORE.profiles[STORE.current];
   try { localStorage.setItem(LS, JSON.stringify(STORE)); } catch (e) { /* 存不了也先用着 */ }
   SY = { rev: j.rev, at: j.at, sent: JSON.stringify(STORE), dirtyAt: 0 }; syncKeep();
