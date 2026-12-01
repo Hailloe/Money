@@ -1193,6 +1193,7 @@ function viewFund(code, A) {
     ${c.eq ? `<p class="note">近 3 年的收益只代表过去这一段${f.cat === 'overseas' ? '（美股这几年涨得特别多）' : ''}，不代表以后。涨得多不是多买的理由：${CAT[f.cat].n}在组合里的比例是固定的（现在目标 ${A.T[f.cat]}%）。历史上的大熊市里，这一类跌过约 ${c.dd}%。</p>` : ''}
     <div class="btnrow">
       <a class="btn" href="https://fund.eastmoney.com/${f.code}.html" target="_blank" rel="noopener">在天天基金查看 ↗</a>
+      ${emBtn(f.code)}
       <button class="btn ghost" type="button" data-copy="${f.code}">复制代码，去支付宝搜</button>
       ${AIS.key ? `<button class="btn ghost" type="button" data-ai="fund" data-code="${f.code}">问 AI 这只基金</button>` : ''}
     </div>
@@ -1225,6 +1226,9 @@ function viewFund(code, A) {
 }
 /* 这只基金用哪个行情代码画 MACD：liveRef 里的 ETF 或指数；没有 ETF 的主动基金用自己的净值 */
 const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(code) ? 'nav.' + code : null);
+/* 东方财富行情页（有日 K 和 MACD 指标）：沪市 sh、深市 sz、美股指数 gb/zs */
+const emQuote = code => { const [m, c] = ((C.liveRef || {})[code] || '').split('.'); return m === '1' ? `https://quote.eastmoney.com/sh${c}.html` : m === '0' ? `https://quote.eastmoney.com/sz${c}.html` : m === '100' ? `https://quote.eastmoney.com/gb/zs${c}.html` : ''; };
+const emBtn = code => emQuote(code) ? `<a class="btn ghost" href="${emQuote(code)}" target="_blank" rel="noopener">在东方财富看 K 线 ↗</a>` : '';
 const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
 const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
 /* 不在选基名单里的持仓和只观察的基金：只显示金额、盘中涨跌、MACD 和成交量 */
@@ -1236,7 +1240,7 @@ function viewChart(code) {
     <div class="fhead"><div class="fname"><h2>${esc(it && it.name || ((C.watch || []).find(w => w[0] === code) || [])[1] || code)}</h2><div class="sub n">${esc(code)} · ${it ? '不在选基名单里' : '只观察，没有持有'}</div></div>
       <div class="live">${it ? `<div class="sub">持有金额</div><div class="n bigv">${fmt(it.amount)}</div><div class="sub">持有收益 <b class="n ${cls(it.profit)}">${signed(it.profit)}</b></div>` : ''}
         ${(C.liveRef || {})[code] ? '<div class="sub" id="live-est">正在读取盘中涨跌…</div>' : ''}</div></div>
-    <div class="btnrow"><a class="btn" href="https://fund.eastmoney.com/${esc(code)}.html" target="_blank" rel="noopener">在天天基金查看 ↗</a></div>
+    <div class="btnrow"><a class="btn" href="https://fund.eastmoney.com/${esc(code)}.html" target="_blank" rel="noopener">在天天基金查看 ↗</a>${emBtn(code)}</div>
   </section>
   ${MACD_CARD}
   </div>`;
@@ -2066,6 +2070,7 @@ function aiCardHome() {
 
 /* ================= 路由 ================= */
 let curView = '';
+const NAV = [], SCROLL = {};   // App 里走过的页面（给返回按钮用）、每页离开时的滚动位置
 function render(force) {
   try { renderInner(force); }
   catch (err) {
@@ -2086,12 +2091,16 @@ function renderInner(force) {
   else { html = viewHome(A); tab = 'home'; }
   const main = $('#main'), same = curView === h, y = window.scrollY;
   if (!force && same && main.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  // 记住在 App 里是从哪一页来的、离开时滚到哪里；按返回（或浏览器后退）回到上一页时回到原来的位置
+  let back = false;
+  if (!same && curView) { SCROLL[curView] = y; if (NAV[NAV.length - 1] === h) { NAV.pop(); back = true; } else NAV.push(curView); }
   main.innerHTML = html; curView = h;
   $('#vtitle').textContent = h.startsWith('fund-') ? ((FUND[h.slice(5)] || {}).short || '基金') : h.startsWith('chart-') ? '基金' : TITLES[tab];
   document.title = $('#vtitle').textContent + ' · 稳健基金看板';
   document.querySelectorAll('.navtabs').forEach(n => n.innerHTML = navHTML(tab));
   $('#who').textContent = P.name; $('#who-i').textContent = (P.name || '我').slice(0, 1);
   if (same) window.scrollTo(0, y);
+  else if (back) window.scrollTo(0, SCROLL[h] || 0);
   else {
     const anchor = { 'analysis-calm': 'sec-calm', 'analysis-stress': 'sec-stress', 'me-cal': 'me-cal', 'analysis-plan': 'sec-plan', 'analysis-market': 'sec-market', 'analysis-ai': 'sec-ai', 'me-quiz': 'me-quiz', 'me-ai': 'me-ai', 'me-backup': 'me-backup', 'holdings-ledger': 'sec-ledger' }[h];
     const el = anchor && document.getElementById(anchor);
@@ -2114,7 +2123,7 @@ document.addEventListener('click', e => {
   if (d.cmp) { cmpCat = d.cmp; document.querySelectorAll('[data-cmp]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#cmp').innerHTML = compareTable(cmpCat); }
   else if (d.ff) { fundFilter = d.ff; render(true); }
   else if (d.copy) { e.preventDefault(); copyText(d.copy, '已复制 ' + d.copy + '，去支付宝搜索框粘贴'); }
-  else if ('back' in d) { if (history.length > 1) history.back(); else location.hash = '#funds'; }
+  else if ('back' in d) { if (NAV.length) history.back(); else location.replace('#' + (curView.startsWith('chart-') ? 'holdings' : 'funds')); }
   else if (d.ask) { if (!P.monthPlan) return; if (d.ask === 'keep') { P.monthPlan.ask = false; save(); render(true); toast('好的，本月计划不变'); } else { P.monthPlan = null; save(); render(true); toast('已按最新持仓重算本月计划'); } }
   else if ('relock' in d) { if (monthDone()) { toast('这个月已经打卡或记过账了，计划不再变'); return; } P.monthPlan = null; save(); render(true); toast('已按最新数据重算本月计划'); }
   else if (d.hold) holdAction(d.hold, t);
