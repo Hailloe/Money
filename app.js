@@ -944,7 +944,7 @@ function viewHome(A) {
       ${checked && ['full', 'part'].includes(checked.choice) && !P.example ? `<div class="donebox">${checked.choice === 'full' ? '<b>✓ 本月已完成</b>（全部照做）。这个月不用再买，也不用天天打开，等下个定投日就行。' + (daysSince(lsGet('money.exp')) > 25 ? ' <button class="linkbtn" type="button" data-export>顺手导出一份备份</button>' : '') : '<b>本月已打卡</b>（做了一部分）。没做的部分在下个定投日前补上就行，不用下个月买双倍。没投出去的钱，可以到“持仓 → 银行卡里等着投的钱”自己加上。'}</div>
       <details class="pickfrom"><summary>再看一眼本月的建议</summary>` : ''}
       <div class="chiprow">${cnt('sell') ? `<span class="act sell">卖出 ${cnt('sell')}</span>` : ''}${cnt('swap') ? `<span class="act swap">换基 ${cnt('swap')}</span>` : ''}${cnt('move') ? `<span class="act move">转出 ${cnt('move')}</span>` : ''}${cnt('buy') ? `<span class="act buy">买入 ${cnt('buy')}</span>` : ''}${cnt('stop') ? `<span class="act stop">暂停 ${cnt('stop')}</span>` : ''}${cnt('hold') ? `<span class="act hold">持有 ${cnt('hold')}</span>` : ''}</div>
-      <div class="rows">${todo.slice(0, 5).map(x => `<div class="row static"><div class="t">${dot(x.cat)}<a class="ell plain" href="${x.fund ? '#fund-' + x.fund.code : '#analysis'}">${esc(x.fund && x.fund.short || x.name)}</a><span class="codeline">${codeChip(x.code)}</span></div><div class="r">${actChip(x.adv)}</div>${x.adv.amt ? `<div class="s">${amtLine(x.adv)}</div>` : ''}</div>`).join('') || '<p class="muted">这个月不用操作。</p>'}</div>
+      <div class="rows">${todo.slice(0, 5).map(x => `<div class="row static"><div class="t">${dot(x.cat)}<a class="ell plain" href="${fundHref(x.code) || '#analysis'}">${esc(x.fund && x.fund.short || x.name)}</a><span class="codeline">${codeChip(x.code)}</span></div><div class="r">${actChip(x.adv)}</div>${x.adv.amt ? `<div class="s">${amtLine(x.adv)}</div>` : ''}</div>`).join('') || '<p class="muted">这个月不用操作。</p>'}</div>
       ${A.freed - A.freedLeft >= 1 ? `<p class="note">另外多出来的 ${fmt(A.freed - A.freedLeft)} 要买哪几只：<a class="more" href="#analysis">买卖分析 → 本月多出来的钱怎么买 ›</a></p>` : ''}
       ${checked && ['full', 'part'].includes(checked.choice) && !P.example ? '</details>' : ''}
       <p class="note">下次定投日：每月 ${di.day} 号，${di.n === 0 ? '就是今天' : `还有 ${di.n} 天`}。${P.prefs.calDay === di.day ? '' : ` <a class="more" href="#me-cal">${P.prefs.calDay ? '定投日改了，重新加日历提醒 ›' : '加到手机日历，到日子提醒我 ›'}</a>`}</p>
@@ -1000,7 +1000,7 @@ function viewAnalysis(A) {
     <div class="card-h"><h3>每只基金的操作建议</h3><span class="sub">最需要处理的排在前面</span></div>
     <div class="rows">${A.advice.map(x => `
       <div class="row static">
-        <div class="t">${dot(x.cat)}${x.fund ? `<a href="#fund-${x.fund.code}" class="plain">${esc(x.fund.short || x.name)}</a>` : esc(x.name)}${codeChip(x.code)}${x.notHeld ? '<span class="tag">未持有</span>' : ''}${x.fund && x.fund.pick ? '<span class="tag pick">推荐</span>' : ''}</div>
+        <div class="t">${dot(x.cat)}${x.fund ? `<a href="#fund-${x.fund.code}" class="plain">${esc(x.fund.short || x.name)}</a>` : fundHref(x.code) ? `<a href="${fundHref(x.code)}" class="plain">${esc(x.name)}</a>` : esc(x.name)}${codeChip(x.code)}${x.notHeld ? '<span class="tag">未持有</span>' : ''}${x.fund && x.fund.pick ? '<span class="tag pick">推荐</span>' : ''}</div>
         <div class="r">${actChip(x.adv)}</div>
         <div class="s why">${x.adv.why.map(w => `<span>${esc(w)}</span>`).join('')}</div>
         <div class="s n">${heldLine(A, x)}</div>
@@ -1200,7 +1200,7 @@ function viewFund(code, A) {
     <p class="note">收益和回撤按复权净值计算（分红算作再投资，口径接近支付宝，可能略有差异），截至 ${esc(cnDate(f.retDate) || '—')}；规模截至 ${esc(f.scaleDate || '—')}。</p>
   </section>
   ${f.curve && f.curve.length > 2 ? `<section class="card"><div class="card-h"><h3>近3年走势（复权净值）</h3><span class="sub">按周</span></div>${lineChart('nav', f.curve, { label: '近3年复权净值走势（看相对涨跌，数值和支付宝的单位净值不同）', fmtX: s => s.slice(0, 7), fmtTip: p => `${cnDate(p[0])}：${p[1].toFixed(4)}`, color: `var(--s-${f.cat})` })}</section>` : ''}
-  ${(C.liveRef || {})[f.code] ? '<section class="card" id="macd"><div class="card-h"><h3>MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>' : ''}
+  ${macdRef(f.code) ? MACD_CARD : ''}
   ${profileHTML(f)}
   <div class="grid2">
     <section class="card"><div class="card-h"><h3>我的判断</h3>${f.pick ? '<span class="tag pick">入选理由</span>' : '<span class="tag">备选</span>'}</div>
@@ -1223,6 +1223,24 @@ function viewFund(code, A) {
   </section>
   </div>`;
 }
+/* 这只基金用哪个行情代码画 MACD：liveRef 里的 ETF 或指数；没有 ETF 的主动基金用自己的净值 */
+const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(code) ? 'nav.' + code : null);
+const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
+const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
+/* 不在选基名单里的持仓：只显示金额、盘中涨跌、MACD 和成交量 */
+function viewChart(code) {
+  const it = P.items.find(i => i.code === code); if (!macdRef(code)) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
+  return `<div class="view">
+  <button class="back" type="button" data-back>‹ 返回</button>
+  <section class="card">
+    <div class="fhead"><div class="fname"><h2>${esc(it && it.name || code)}</h2><div class="sub n">${esc(code)} · 不在选基名单里</div></div>
+      <div class="live">${it ? `<div class="sub">持有金额</div><div class="n bigv">${fmt(it.amount)}</div><div class="sub">持有收益 <b class="n ${cls(it.profit)}">${signed(it.profit)}</b></div>` : ''}
+        ${(C.liveRef || {})[code] ? '<div class="sub" id="live-est">正在读取盘中涨跌…</div>' : ''}</div></div>
+    <div class="btnrow"><a class="btn" href="https://fund.eastmoney.com/${esc(code)}.html" target="_blank" rel="noopener">在天天基金查看 ↗</a></div>
+  </section>
+  ${MACD_CARD}
+  </div>`;
+}
 function loadMacd(code, secid) {
   const e = $('#macd'); if (!e) return;
   const head = e.querySelector('.card-h').outerHTML, k = klineOf(secid), vk = klineOf((C.volRef || {})[secid]);
@@ -1231,7 +1249,7 @@ function loadMacd(code, secid) {
   let ci = rs.length - 1; while (ci > 0 && (rs[ci].h >= 0) === (rs[ci - 1].h >= 0)) ci--;
   const cross = ci > 0 ? `最近一次${rs[ci].h >= 0 ? '金叉' : '死叉'}：${rs[ci].t}（${rs.length - 1 - ci ? rs.length - 1 - ci + ' 个交易日前' : '最近一个交易日'}）` : '';
   const bar = (L.h >= 0) !== (P.h >= 0) ? (L.h >= 0 ? '由绿柱翻成红柱' : '由红柱翻成绿柱') : (L.h >= 0 ? '红柱' : '绿柱') + '比前一天' + (Math.abs(L.h) > Math.abs(P.h) ? '变长' : '缩短');
-  const V = vk || k, vr = volRows(V), VL = vr[vr.length - 1];
+  const nav = secid.startsWith('nav.'), V = vk || k, vr = volRows(V), VL = nav ? { ratio: null } : vr[vr.length - 1];
   const vlvl = VL.ratio == null ? '' : VL.ratio >= 1.5 ? '放量' : VL.ratio <= 0.7 ? '缩量' : '量正常';
   const vtxt = VL.ratio == null ? '' : `${VL.t}${VL.up ? '上涨' : '下跌'} ${Math.abs(VL.chg).toFixed(2)}%，成交量是前 20 个交易日平均的 <b class="n">${VL.ratio.toFixed(2)}</b> 倍，${vlvl}${VL.ratio >= 1.5 || VL.ratio <= 0.7 ? (VL.up ? '上涨' : '下跌') : ''}。`;
   e.innerHTML = head + `<div class="stats">
@@ -1242,16 +1260,16 @@ function loadMacd(code, secid) {
     </div>
     <p class="sub">${bar}，DIF 在 0 轴${L.dif >= 0 ? '上方' : '下方'}。${cross}</p>
     ${macdChart(rs.slice(-120))}
-    <p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}</p>
+    ${nav ? '' : `<p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}</p>
     ${vtxt ? `<p class="sub">${vtxt}</p>` : ''}
-    ${volChart(vr.slice(-120))}
-    <p class="note">MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
+    ${volChart(vr.slice(-120))}`}
+    <p class="note">${nav ? `这只是主动基金，没有对应的 ETF，MACD 按基金自己的累计净值计算，没有成交量，截至 ${L.t}（净值每天晚上公布）。` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
 }
 function loadLive(code) {
+  if (macdRef(code)) loadMacd(code, macdRef(code));
   const el = $('#live-est'), secid = (C.liveRef || {})[code]; if (!el || !secid) return;
-  loadMacd(code, secid);
   fetchRef(secid).then(d => {
-    const e = $('#live-est'); if (!e || location.hash !== '#fund-' + code) return;
+    const e = $('#live-est'); if (!e || !location.hash.endsWith('-' + code)) return;
     if (!d) { e.textContent = '暂时读不到盘中涨跌，点“在天天基金查看”。'; return; }
     const us = secid.startsWith('100.'), when = new Date(d.t * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     e.innerHTML = `盘中参考：${esc(us ? '美股' + d.name : d.name)} <b class="n ${cls(d.chg)}">${pct(d.chg, 2)}</b> · ${esc(when)}`;
@@ -1361,7 +1379,7 @@ function addFound() {
 }
 function holdRow(it) {
   const f = FUND[it.code], c = esc(it.code), nm = f ? esc(f.short || f.name) : esc(it.name || '其他基金');
-  const head = `<div class="nm"><span>${dot(f ? f.cat : CAT[it.cat] ? it.cat : 'active')} ${nm}</span><span class="sub n">${f ? f.code : (/^\d{6}$/.test(it.code) ? c + ' · ' : '') + '不在名单里 · ' + esc((CAT[it.cat] || CAT.active).n)}</span></div>`;
+  const head = `<div class="nm"><span>${dot(f ? f.cat : CAT[it.cat] ? it.cat : 'active')} ${fundHref(it.code) ? `<a href="${fundHref(it.code)}" class="plain">${nm}</a>` : nm}</span><span class="sub n">${f ? f.code : (/^\d{6}$/.test(it.code) ? c + ' · ' : '') + '不在名单里 · ' + esc((CAT[it.cat] || CAT.active).n)}</span></div>`;
   if (holdEdit === it.code) return `<div class="hold-item editing">${head}${amountFields('he', it)}
     <div class="btnrow"><button class="btn sm" type="button" data-hold="save" data-code="${c}">保存</button><button class="btn sm ghost" type="button" data-hold="cancel">取消</button></div></div>`;
   return `<div class="hold-item ro">${head}<div class="hv n">${fmt(it.amount)}<span class="sub ${cls(it.profit)}">收益 ${signed(it.profit)}</span></div>
@@ -2056,6 +2074,7 @@ function renderInner(force) {
   const A0 = analyze(); syncSellPlans(A0); const A = monthView(A0);
   let html, tab = h.split('-')[0];
   if (h.startsWith('fund-')) { html = viewFund(h.slice(5), A); tab = 'funds'; }
+  else if (h.startsWith('chart-')) { html = viewChart(h.slice(6)); tab = 'holdings'; }
   else if (tab === 'analysis') html = viewAnalysis(A);
   else if (tab === 'funds') html = viewFunds();
   else if (tab === 'holdings') html = viewHoldings(A);
@@ -2064,7 +2083,7 @@ function renderInner(force) {
   const main = $('#main'), same = curView === h, y = window.scrollY;
   if (!force && same && main.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   main.innerHTML = html; curView = h;
-  $('#vtitle').textContent = h.startsWith('fund-') ? ((FUND[h.slice(5)] || {}).short || '基金') : TITLES[tab];
+  $('#vtitle').textContent = h.startsWith('fund-') ? ((FUND[h.slice(5)] || {}).short || '基金') : h.startsWith('chart-') ? '基金' : TITLES[tab];
   document.title = $('#vtitle').textContent + ' · 稳健基金看板';
   document.querySelectorAll('.navtabs').forEach(n => n.innerHTML = navHTML(tab));
   $('#who').textContent = P.name; $('#who-i').textContent = (P.name || '我').slice(0, 1);
@@ -2074,7 +2093,7 @@ function renderInner(force) {
     const el = anchor && document.getElementById(anchor);
     if (el) { let d = el.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } el.scrollIntoView(); } else window.scrollTo(0, 0);
   }
-  if (h.startsWith('fund-')) loadLive(h.slice(5));
+  if (h.startsWith('fund-') || h.startsWith('chart-')) loadLive(h.slice(h.indexOf('-') + 1));
   const hm = $('#home-more'); if (hm) hm.addEventListener('toggle', () => { homeMore = hm.open; });
   ['ana-more', 'me-more'].forEach(id => { const d = document.getElementById(id); if (!d) return; if (MORE_OPEN[id]) d.open = true; d.addEventListener('toggle', () => { MORE_OPEN[id] = d.open; }); });
   if (tab === 'holdings') bindHoldings();

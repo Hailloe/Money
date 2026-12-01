@@ -515,14 +515,22 @@ def kline_secids():
         for v in re.findall(r"'[^']+':\s*'([^']+)'", m.group(1) if m else ''):
             if v not in ids:
                 ids.append(v)
+    m = re.search(r'navMacd:\s*\[([^\]]*)\]', src)
+    ids += ['nav.' + c for c in re.findall(r"'(\d{6})'", m.group(1) if m else '')]
     return ids
 
 
 def fetch_kline(secid):
     """最近 250 个交易日的日线，每行“日期,收盘价,成交量”，网页用来画 MACD 和成交量。"""
+    if secid.startswith('nav.'):   # 主动基金：用累计净值代替收盘价，没有成交量
+        src = get(f'https://fund.eastmoney.com/pingzhongdata/{secid[4:]}.js')
+        acc = [x for x in (js_var(src, 'Data_ACWorthTrend') or []) if x[1] is not None][-250:]
+        if len(acc) < 60:
+            raise ValueError('净值不足 60 天')
+        return {'name': js_var(src, 'fS_name'), 'k': [f'{ms_to_date(t).isoformat()},{v},0' for t, v in acc]}
     url = (f'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&fields1=f1,f2,f3'
            '&fields2=f51,f53,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
-    d = json.loads(get(url, referer='https://quote.eastmoney.com/'))['data']
+    d = json.loads(get(url, referer='https://quote.eastmoney.com/', timeout=8))['data']
     if not d or len(d.get('klines') or []) < 60:
         raise ValueError('K 线不足 60 天')
     ks = d['klines']
@@ -538,7 +546,8 @@ def fetch_kline(secid):
 
 
 def update_klines(kl):
-    """K 线接口经常断开连接：失败的隔 15 秒再整轮重试，最多 3 轮；还是失败就保留上次的数据。"""
+    """K 线接口经常断开连接：失败的隔 15 秒再整轮重试，最多 3 轮；还是失败就保留上次的数据。
+    接口有时会暂时挡住本机的全部请求，这时一整轮都失败，就不再重试。"""
     todo = kline_secids()
     for rnd in range(3):
         if rnd:
@@ -552,9 +561,9 @@ def update_klines(kl):
                 status[f'kline:{secid}'] = f'failed: {e}'
                 failed.append(secid)
             time.sleep(1)
-        todo = failed
-        if not todo:
+        if not failed or (rnd and len(failed) == len(todo)):   # 全部成功，或者整轮都失败（接口把我们挡住了）就不再试
             break
+        todo = failed
     return kl
 
 
