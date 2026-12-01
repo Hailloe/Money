@@ -12,7 +12,7 @@
 任何一个来源失败，都保留 data.json 里上一次的数字，不会把好数据覆盖成空。
 不变的信息（费率、经理任职时间、公告提示）写在 data/seed.json 里，手动维护。
 """
-import json, re, os, sys, time, datetime, urllib.request, urllib.error
+import json, re, os, sys, time, datetime, urllib.request, urllib.error, zoneinfo
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'data', 'data.json')
@@ -505,6 +505,59 @@ def merge(old, new):
     return res
 
 
+def kline_secids():
+    """config.js 里 liveRef 和 volRef 用到的 ETF、指数行情代码（如 1.510300、100.NDX）。"""
+    with open(CONFIG, encoding='utf-8') as f:
+        src = f.read()
+    ids = []
+    for key in ('liveRef', 'volRef'):
+        m = re.search(key + r':\s*\{([^}]*)\}', src)
+        for v in re.findall(r"'[^']+':\s*'([^']+)'", m.group(1) if m else ''):
+            if v not in ids:
+                ids.append(v)
+    return ids
+
+
+def fetch_kline(secid):
+    """最近 250 个交易日的日线，每行“日期,收盘价,成交量”，网页用来画 MACD 和成交量。"""
+    url = (f'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&fields1=f1,f2,f3'
+           '&fields2=f51,f53,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
+    d = json.loads(get(url, referer='https://quote.eastmoney.com/'))['data']
+    if not d or len(d.get('klines') or []) < 60:
+        raise ValueError('K 线不足 60 天')
+    ks = d['klines']
+    # 还没收盘的当天这一根去掉，只留完整的日线（美股按纽约时间 16:00 收盘）
+    if secid.startswith('100.'):
+        now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
+        close_h = 16
+    else:
+        now, close_h = datetime.datetime.now(TZ), 15
+    if ks[-1].startswith(now.date().isoformat()) and now.hour < close_h:
+        ks = ks[:-1]
+    return {'name': d['name'], 'k': ks}
+
+
+def update_klines(kl):
+    """K 线接口经常断开连接：失败的隔 15 秒再整轮重试，最多 3 轮；还是失败就保留上次的数据。"""
+    todo = kline_secids()
+    for rnd in range(3):
+        if rnd:
+            time.sleep(15)
+        failed = []
+        for secid in todo:
+            try:
+                kl[secid] = fetch_kline(secid)
+                status[f'kline:{secid}'] = 'ok'
+            except Exception as e:  # noqa: BLE001
+                status[f'kline:{secid}'] = f'failed: {e}'
+                failed.append(secid)
+            time.sleep(1)
+        todo = failed
+        if not todo:
+            break
+    return kl
+
+
 def main():
     prev = load(DATA, {'market': {}, 'funds': []})
     seed = load(SEED, {'market': {}, 'funds': []})
@@ -597,6 +650,8 @@ def main():
                 market[key] = by_code[proxy]['yearRets']
                 market[key + 'Src'] = '联接基金净值'
             status[key] = f'failed (用联接基金代替): {e}'
+
+    market['kline'] = update_klines(market.get('kline') or {})
 
     out = {
         'updated': NOW.strftime('%Y-%m-%d %H:%M'),
