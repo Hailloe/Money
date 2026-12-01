@@ -1071,6 +1071,16 @@ function viewFunds() {
 }
 
 // 和天天基金基金页一样的各项数值：data.json 里每只基金的 prof，随每天的数据更新
+/* 推荐看 PE 还是 PB：跟蛋卷的口径（蛋卷对银行、券商、地产、煤炭这类利润波动大的指数用 PB）；红利指数另外看股息率 */
+function valPick(iv) {
+  const pb = iv.use === 'pb', v = pb ? iv.pbPct : iv.pePct; if (v == null) return '';
+  const lvl = v < 30 ? '便宜' : v > 70 ? '偏贵' : '正常';
+  const why = pb ? '这个指数里的公司利润起伏大，赚得少的年份 PE 会虚高甚至变成负数，所以看 PB。'
+    : '这个指数的利润比较稳定，PE 能反映贵不贵，所以看 PE；PB 只作参考。';
+  const g = M.cgb10y && M.cgb10y.yield, dy = /红利/.test(iv.name || '') && iv.dy != null && g != null
+    ? `红利指数还要看股息率：现在 ${iv.dy.toFixed(2)}%，比 10 年国债收益率 ${(+g).toFixed(2)}% 高 ${(iv.dy - g).toFixed(2)} 个点，高得越多越便宜。` : '';
+  return `<p class="sub" style="margin-top:8px"><b>推荐看 ${pb ? 'PB' : 'PE'} 百分位：${v.toFixed(1)}%，${lvl}。</b>${why}${dy}</p>`;
+}
 function profileHTML(f) {
   const p = f.prof; if (!p) return '';
   const n2 = v => v == null ? '—' : Number(v).toFixed(2), pp = v => v == null ? '—' : Number(v).toFixed(2) + '%';
@@ -1085,6 +1095,7 @@ function profileHTML(f) {
 
   const iv = p.djIndex && M.idxVal && M.idxVal[p.djIndex];
   const val = iv ? card('指数估值', `${esc(iv.name)} · 蛋卷基金`, `<div class="stats">${stat('市盈率 PE', n2(iv.pe))}${stat('PE 百分位', pp(iv.pePct))}${stat('股息率', pp(iv.dy))}${stat('市净率 PB', n2(iv.pb))}${stat('PB 百分位', pp(iv.pbPct))}${stat('ROE', pp(iv.roe))}</div>
+    ${valPick(iv)}
     <p class="note">PE：股价相当于几年的利润。PB：股价相当于几倍净资产。ROE：净资产一年赚多少。百分位：历史上比现在便宜的时间占多少，低于 30% 算便宜，高于 70% 算偏贵。蛋卷的判断：${esc(iv.eva || '—')}。</p>`)
     : (f.cat === 'bond' || f.cat === 'longbond') && M.cgb10y ? card('估值参考', '债券没有市盈率', `<div class="stats">${stat('10年国债收益率', pp(M.cgb10y.yield))}</div><p class="note">债券基金看利率：国债收益率往上走，债券价格会跌，期限越长跌得越多；往下走则涨。</p>`)
     : f.cat === 'gold' ? card('估值参考', '黄金没有市盈率', '<p class="note">黄金不产生利润和分红，没有市盈率、市净率这类估值。价格主要看美元利率、通胀和避险需求。</p>') : '';

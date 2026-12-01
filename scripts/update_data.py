@@ -407,7 +407,8 @@ def fetch_valuations():
         r = lambda k, m=1: round(float(it[k]) * m, 2) if it.get(k) not in (None, 0) else None
         idx[c] = {'name': it.get('name'), 'pe': r('pe'), 'pePct': r('pe_percentile', 100), 'pb': r('pb'),
                   'pbPct': r('pb_percentile', 100), 'dy': r('yeild', 100), 'roe': r('roe', 100),
-                  'eva': {'low': '低估', 'mid': '正常', 'high': '高估'}.get(it.get('eva_type'))}
+                  'eva': {'low': '低估', 'mid': '正常', 'high': '高估'}.get(it.get('eva_type')),
+                  'use': 'pb' if it.get('pb_flag') else 'pe'}  # 蛋卷对这个指数用 PE 还是 PB 判断高低
     out['idxVal'] = idx
     return out
 
