@@ -2120,7 +2120,7 @@ function aiCardHome() {
     <div class="card-h"><h3>盯盘</h3><a class="more" href="#analysis-ai">${AIS.key ? '问 AI ›' : '历史提醒 ›'}</a></div>
     ${recent.length ? `<h4 class="ai-h">最近的变化提醒</h4>${alertHTML(recent[0])}${recent.length > 1 ? `<p class="note">近 30 天共 ${recent.length} 条提醒，全部记录在“买卖分析”页。</p>` : ''}`
       : monitorStatus()}
-    ${mine ? `<h4 class="ai-h">你的持仓解读</h4>${aiReportHTML(mine)}` : AIS.key ? '<p class="note">录入真实持仓后，建议有变化或到了定投日，AI 会自动解读一次。</p>' : '<p class="note">在“我的 → AI 助手”填上 DeepSeek key，建议有变化时 AI 会用大白话给你解读。</p>'}
+    ${mine ? `<h4 class="ai-h">你的持仓解读</h4>${aiReportHTML(mine)}` : AIS.key ? '<p class="note">录入真实持仓后，建议有变化或到了定投日，AI 会自动解读一次。</p>' : '<p class="note">在“我的 → AI 助手”填上 DeepSeek 或 Claude 的 key，建议有变化时 AI 会用大白话给你解读。</p>'}
   </section>`;
 }
 
@@ -2356,5 +2356,75 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPull(); });
   if (aiDue() && P.aiFail !== today()) setTimeout(() => runAI('review', { silent: true }), 1500);   // 定时分析
 }
+/* ================= 全局 AI 顾问：每个页面右下角都能打开的连续对话 ================= */
+const CHAT = [];        // 这次打开网页后的对话，不存盘：{ role, content, err }
+let chatCtl = null;     // 正在进行的对话请求（和页面上的 AI 解读分开，换页面不会中断）
+const CHAT_SYSTEM = AI_SYSTEM.replace('总长度控制在 400 字以内。', '总长度控制在 500 字以内。') + `
+6. 这是连续对话，用户可能接着上一句追问。每次都会附上最新数据（持仓、规则建议、相关基金的 K 线和 MACD 摘要），以最新数据为准；数据里没有的基金，直接说网站上没有它的数据。
+7. MACD 参数是 6/13/5（比常用的 12/26/9 快），金叉死叉和均线只描述过去的走势，经常出现假信号，不能作为买卖依据，提到时要说明这一点。
+8. 你不是持牌投资顾问。用户直接问“买不买、卖不卖”时，说明按页面规则现在该怎么做和原因，并说明最终由用户自己决定。`;
+/* 一只基金的 K 线和 MACD 摘要（给 AI 看） */
+function techOf(code) {
+  const ref = macdRef(code), k = ref && klineOf(ref); if (!k) return null;
+  const rs = macdRows(k), L = rs[rs.length - 1], r = k.rows, n = r.length - 1, nav = ref.startsWith('nav.');
+  let ci = n; while (ci > 0 && (rs[ci].h >= 0) === (rs[ci - 1].h >= 0)) ci--;
+  const chg = d => n >= d ? +((r[n].c / r[n - d].c - 1) * 100).toFixed(1) : null;
+  const ma = d => r.slice(-d).reduce((a, x) => a + x.c, 0) / d, p4 = v => +v.toPrecision(4);
+  const vk = klineOf((C.volRef || {})[ref]) || (nav ? null : k), vr = vk && volRows(vk), VL = vr && vr[vr.length - 1];
+  return { 看的是: nav ? '基金自己的累计净值' : k.name, 截至: L.t, 最新: r[n].c, 近5日涨跌: chg(5), 近20日涨跌: chg(20), 近60日涨跌: chg(60),
+    均线: { 五日: p4(ma(5)), 二十日: p4(ma(20)), 最新价在二十日均线: r[n].c >= ma(20) ? '上方' : '下方' },
+    MACD: { DIF: p4(L.dif), DEA: p4(L.dea), 柱: p4(L.h), DIF在0轴: L.dif >= 0 ? '上方' : '下方', 最近一次交叉: ci > 0 ? `${rs[ci].h >= 0 ? '金叉' : '死叉'} ${rs[ci].t}` : '无' },
+    成交量: VL && VL.ratio ? { 看的是: vk.name + (nav ? '（参考指数，不是基金自己的）' : ''), 量比: +VL.ratio.toFixed(2) } : '没有' };
+}
+function chatContext() {
+  const A = analyzeM(), h = (location.hash || '#home').slice(1), cur = /^(fund|chart)-(\d{6})$/.exec(h), W = C.watch || [];
+  const nameOf = c => (FUND[c] && (FUND[c].short || FUND[c].name)) || (W.find(w => w[0] === c) || [])[1] || (A.items.find(i => i.code === c) || {}).name || c;
+  const codes = [...new Set([...(cur ? [cur[2]] : []), ...A.items.map(i => i.code), ...W.map(w => w[0])])].filter(c => /^\d{6}$/.test(c));
+  const tech = {}; codes.forEach(c => { const t = techOf(c); if (t) tech[`${nameOf(c)}（${c}）`] = t; });
+  return { 我的情况: aiContext(A), 用户正在看: cur ? `${nameOf(cur[2])}（${cur[2]}）的页面` : h + ' 页面',
+    正在看的基金资料: cur && FUND[cur[2]] ? fundContext(FUND[cur[2]]) : null, 观察列表: W.map(w => `${w[1]}（${w[0]}）`), K线和MACD摘要: tech };
+}
+function chatDraw() {
+  const log = $('#chat-log'); if (!log) return;
+  $('#chat-model').textContent = AIS.key ? AIS.model : '';
+  log.innerHTML = CHAT.length ? CHAT.map(m => m.role === 'user' ? `<div class="chat-m u">${esc(m.content)}</div>`
+    : `<div class="chat-m a">${m.content ? mdLite(m.content) : m.err ? '' : '<p class="note">AI 正在思考…</p>'}${m.err ? `<p class="note err">${m.err}</p>` : ''}</div>`).join('')
+    : `<div class="chat-m a"><p>${AIS.key ? '可以问我你的持仓、某只基金、K 线和 MACD 怎么看、本月该做什么。我能看到网站上的数据，但看不到新闻。' : '还没填 API key。到“我的 → AI 助手”里填上 DeepSeek 或 Claude 的 key 就能用。'}</p></div>
+      ${AIS.key ? `<div class="chat-sug">${['我的持仓现在怎么样？', '本月我该做什么？', '这只基金的 K 线和 MACD 怎么看？'].map(q => `<button class="btn ghost" type="button" data-chatq="${q}">${q}</button>`).join('')}</div>` : ''}`;
+  log.scrollTop = log.scrollHeight;
+}
+async function chatSend(q) {
+  q = (q || '').trim(); if (!q || chatCtl) return;
+  const hist = []; for (let i = 0; i + 1 < CHAT.length; i += 2) if (CHAT[i + 1].content) hist.push({ role: 'user', content: CHAT[i].content }, { role: 'assistant', content: CHAT[i + 1].content });
+  const a = { role: 'assistant', content: '' }; CHAT.push({ role: 'user', content: q }, a); chatDraw();
+  const ctl = chatCtl = new AbortController(), btn = $('#chat-send'); btn.textContent = '停止';
+  try {
+    a.content = await callAI([{ role: 'system', content: CHAT_SYSTEM + '\n\n最新数据：' + JSON.stringify(chatContext()) }, ...hist.slice(-16), { role: 'user', content: q }],
+      t => { a.content = t; chatDraw(); }, ctl.signal);
+  } catch (e) { a.err = aiError(e); if (e && e.partial) a.content = e.partial; }
+  finally { chatCtl = null; btn.textContent = '发送'; chatDraw(); }
+}
+function chatInit() {
+  document.body.insertAdjacentHTML('beforeend', `<button id="chat-fab" class="chat-fab" type="button" aria-label="打开 AI 顾问" aria-controls="chat">AI</button>
+    <section id="chat" class="chat" hidden aria-label="AI 顾问">
+      <div class="chat-h"><b>AI 顾问</b><span class="sub" id="chat-model"></span><button class="more" type="button" data-chat="clear">清空</button><button class="chat-x" type="button" data-chat="close" aria-label="关闭">×</button></div>
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+      <div class="chat-in"><textarea id="chat-q" rows="1" maxlength="500" placeholder="问持仓、某只基金、K 线和 MACD…"></textarea><button class="btn" type="button" id="chat-send" data-chat="send">发送</button></div>
+      <p class="chat-foot">AI 会看到你的持仓和行情数据。回答仅供参考，不是投资建议，买卖由你自己决定。</p>
+    </section>`);
+  const box = $('#chat'), q = $('#chat-q');
+  const send = () => { const v = q.value; q.value = ''; chatSend(v); };
+  $('#chat-fab').addEventListener('click', () => { box.hidden = !box.hidden; if (!box.hidden) { chatDraw(); q.focus(); } });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-chat],[data-chatq]'); if (!b) return;
+    if (b.dataset.chatq) chatSend(b.dataset.chatq);
+    else if (b.dataset.chat === 'close') box.hidden = true;
+    else if (b.dataset.chat === 'clear') { if (chatCtl) chatCtl.abort(); CHAT.length = 0; chatDraw(); }
+    else if (b.dataset.chat === 'send') { if (chatCtl) chatCtl.abort(); else send(); }
+  });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) box.hidden = true; });
+}
+chatInit();
 boot();
 })();
