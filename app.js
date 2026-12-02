@@ -1249,11 +1249,11 @@ function loadMacd(code, secid) {
   const e = $('#macd'); if (!e) return;
   const head = e.querySelector('.card-h').outerHTML, k = klineOf(secid), vk = klineOf((C.volRef || {})[secid]);
   if (!k) { e.innerHTML = head + '<p class="note">还没有 K 线数据，下次数据更新后会有。</p>'; return; }
-  const rs = macdRows(k), L = rs[rs.length - 1], P = rs[rs.length - 2], us = secid.startsWith('100.'), nm = n => esc(us ? '美股' + n : n);
+  const rs = macdRows(k), L = rs[rs.length - 1], P = rs[rs.length - 2], vsec = (C.volRef || {})[secid] || secid, us = vsec.startsWith('100.'), nm = n => esc(us ? '美股' + n : n);
   let ci = rs.length - 1; while (ci > 0 && (rs[ci].h >= 0) === (rs[ci - 1].h >= 0)) ci--;
   const cross = ci > 0 ? `最近一次${rs[ci].h >= 0 ? '金叉' : '死叉'}：${rs[ci].t}（${rs.length - 1 - ci ? rs.length - 1 - ci + ' 个交易日前' : '最近一个交易日'}）` : '';
   const bar = (L.h >= 0) !== (P.h >= 0) ? (L.h >= 0 ? '由绿柱翻成红柱' : '由红柱翻成绿柱') : (L.h >= 0 ? '红柱' : '绿柱') + '比前一天' + (Math.abs(L.h) > Math.abs(P.h) ? '变长' : '缩短');
-  const nav = secid.startsWith('nav.'), V = vk || k, vr = volRows(V), VL = nav ? { ratio: null } : vr[vr.length - 1];
+  const nav = secid.startsWith('nav.'), V = vk || k, vr = volRows(V), VL = nav && !vk ? { ratio: null } : vr[vr.length - 1];
   const vlvl = VL.ratio == null ? '' : VL.ratio >= 1.5 ? '放量' : VL.ratio <= 0.7 ? '缩量' : '量正常';
   const vtxt = VL.ratio == null ? '' : `${VL.t}${VL.up ? '上涨' : '下跌'} ${Math.abs(VL.chg).toFixed(2)}%，成交量是前 20 个交易日平均的 <b class="n">${VL.ratio.toFixed(2)}</b> 倍，${vlvl}${VL.ratio >= 1.5 || VL.ratio <= 0.7 ? (VL.up ? '上涨' : '下跌') : ''}。`;
   e.innerHTML = head + `<div class="stats">
@@ -1264,10 +1264,10 @@ function loadMacd(code, secid) {
     </div>
     <p class="sub">${bar}，DIF 在 0 轴${L.dif >= 0 ? '上方' : '下方'}。${cross}</p>
     ${macdChart(rs.slice(-120))}
-    ${nav ? '' : `<p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}</p>
+    ${nav && !vk ? '' : `<p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}${nav ? '（参考指数，不是基金自己的）' : ''}</p>
     ${vtxt ? `<p class="sub">${vtxt}</p>` : ''}
     ${volChart(vr.slice(-120))}`}
-    <p class="note">${nav ? `这只基金没有对应的 ETF，MACD 按基金自己的累计净值计算，没有成交量，截至 ${L.t}（净值每天晚上公布）。` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
+    <p class="note">${nav ? `这只基金没有对应的 ETF，MACD 按基金自己的累计净值计算，截至 ${L.t}（净值每天晚上公布）。${vk ? `基金自己没有成交量，下面的成交量是${nm(V.name)}的，只说明这个市场在放量还是缩量。` : '这只基金没有成交量。'}` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav && !vk ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
 }
 function loadLive(code) {
   if (macdRef(code)) loadMacd(code, macdRef(code));
