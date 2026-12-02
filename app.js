@@ -1267,7 +1267,7 @@ function loadMacd(code, secid) {
     ${nav ? '' : `<p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}</p>
     ${vtxt ? `<p class="sub">${vtxt}</p>` : ''}
     ${volChart(vr.slice(-120))}`}
-    <p class="note">${nav ? `这只是主动基金，没有对应的 ETF，MACD 按基金自己的累计净值计算，没有成交量，截至 ${L.t}（净值每天晚上公布）。` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
+    <p class="note">${nav ? `这只基金没有对应的 ETF，MACD 按基金自己的累计净值计算，没有成交量，截至 ${L.t}（净值每天晚上公布）。` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
 }
 function loadLive(code) {
   if (macdRef(code)) loadMacd(code, macdRef(code));
