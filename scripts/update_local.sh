@@ -3,7 +3,7 @@
 # 由 ~/Library/LaunchAgents/com.money.update-data.plist 定时运行，也可以手动运行：
 #     bash scripts/update_local.sh
 # 日志在 ~/Library/Logs/money-update.log。
-# AI 写提醒需要 DEEPSEEK_API_KEY：写在 ~/.config/money/env 里（一行 export DEEPSEEK_API_KEY=...），没有就用规则文字。
+# AI 写提醒需要 ANTHROPIC_API_KEY（Claude）或 DEEPSEEK_API_KEY：写在 ~/.config/money/env 里（一行 export ...=...），没有就用规则文字。
 set -u
 cd "$(dirname "$0")/.."
 PY="${PY:-python3}"

@@ -1030,13 +1030,13 @@ function viewAnalysis(A) {
   ${stressCard(A)}
   <details class="more-sec" id="ana-more"><summary>更多：AI 解读、市场估值、逐年涨跌、同类对比</summary><div class="more-in">
   <section class="card" id="sec-ai">
-    <div class="card-h"><h3>AI 解读</h3><span class="sub">DeepSeek · 只解释，不改规则</span></div>
+    <div class="card-h"><h3>AI 解读</h3><span class="sub">${aiName()} · 只解释，不改规则</span></div>
     ${AIS.key ? `<div class="btnrow"><button class="btn" type="button" data-ai="review">${P.aiReport ? '重新解读本月建议' : '让 AI 解读本月建议'}</button><button class="btn ghost" type="button" data-ai="stop" id="ai-stop" hidden>停止</button></div>
     <div id="ai-out" class="ai-text" ${P.aiReport ? '' : 'hidden'}>${P.aiReport ? aiReportHTML(P.aiReport) : ''}</div>
     <div class="addrow"><label class="field">有问题直接问（比如：为什么让我卖富国天惠？）<input id="ai-q" type="text" class="txt" maxlength="200" placeholder="输入问题，按回车"></label><button class="btn ghost" type="button" data-ai="ask">提问</button></div>
     <div id="ai-ans" class="ai-text" hidden></div>
-    <p class="note">提问时会把你的持仓金额和本页的建议发给 DeepSeek，不发名字。</p>`
-    : '<p class="muted" style="font-size:13px">填上 DeepSeek API key，就能让 AI 用大白话解读本月建议，也能直接提问。</p><a class="btn sm" href="#me-ai">去设置</a>'}
+    <p class="note">提问时会把你的持仓金额和本页的建议发给 ${aiName()}，不发名字。</p>`
+    : '<p class="muted" style="font-size:13px">填上 DeepSeek 或 Claude 的 API key，就能让 AI 用大白话解读本月建议，也能直接提问。</p><a class="btn sm" href="#me-ai">去设置</a>'}
     <details class="pickfrom"><summary>盯盘历史提醒（${marketAlerts(3650).length} 条）</summary>${marketAlerts(3650).slice(0, 20).map(alertHTML).join('') || '<p class="note">还没有提醒。只有估值档位变化、明显回撤或数据断更时才会提醒。</p>'}</details>
   </section>
   <section class="card" id="sec-market">
@@ -1515,16 +1515,16 @@ function viewMe() {
     <div class="btnrow"><button class="btn" type="button" data-export>导出备份</button><button class="btn ghost" type="button" data-import>导入备份</button><input type="file" id="import-file" accept=".json,application/json" hidden></div>
     <textarea id="backup-text" class="backup" hidden readonly aria-label="备份内容"></textarea>
   </section>
-  <details class="more-sec" id="me-more"><summary>高级设置：AI 助手（DeepSeek）</summary><div class="more-in">
+  <details class="more-sec" id="me-more"><summary>高级设置：AI 助手（DeepSeek / Claude）</summary><div class="more-in">
   <section class="card" id="me-ai">
-    <div class="card-h"><h3>AI 助手（DeepSeek）</h3>${AIS.key ? '<span class="tag pick">已设置</span>' : '<span class="tag">未设置</span>'}</div>
-    <p class="note">到 platform.deepseek.com 注册 → API keys → 创建，把 key 粘贴到下面。key 只保存在这台设备的浏览器里，不会进备份文件，也不会上传到 GitHub。建议在 DeepSeek 后台设置用量上限。<b>不要把 key 发给任何人。</b></p>
+    <div class="card-h"><h3>AI 助手（${AIS.key ? aiName() : 'DeepSeek / Claude'}）</h3>${AIS.key ? '<span class="tag pick">已设置</span>' : '<span class="tag">未设置</span>'}</div>
+    <p class="note">DeepSeek：到 platform.deepseek.com 注册 → API keys → 创建。Claude：到 console.anthropic.com → API keys → 创建（sk-ant- 开头，比 DeepSeek 贵不少）。把 key 粘贴到下面，网站按 key 自动判断用哪家。key 只保存在这台设备的浏览器里，不会进备份文件，也不会上传到 GitHub。建议在后台设置用量上限。<b>不要把 key 发给任何人。</b></p>
     <div class="twocol">
       <label class="field">API key<input id="ai-key" type="password" class="txt" autocomplete="off" placeholder="${AIS.key ? '已保存（' + esc(AIS.key.slice(0, 5)) + '…），重新粘贴可替换' : 'sk-…'}"></label>
-      <label class="field">模型<select id="ai-model">${C.ai.models.map(m => `<option value="${m.id}" ${AIS.model === m.id ? 'selected' : ''}>${esc(m.n)}</option>`).join('')}</select></label>
+      <label class="field">模型<select id="ai-model">${aiModels().map(m => `<option value="${m.id}" ${AIS.model === m.id ? 'selected' : ''}>${esc(m.n)}</option>`).join('')}</select></label>
     </div>
     <label class="field">自动解读<select id="ai-auto">${[['change', '建议有变化或到定投日时（推荐）'], ['off', '关闭，只在我点按钮时解读']].map(([v, n]) => `<option value="${v}" ${AIS.auto === v ? 'selected' : ''}>${n}</option>`).join('')}</select><span>打开网站时检查：只有你的操作建议变了，或者到了每月定投日，才会让 AI 重新解读，不会天天发。自动解读时也会把持仓金额和建议发给 DeepSeek。</span></label>
-    <p class="note">后台盯盘不需要这个 key 也能运行（用规则文字提醒）。想让盯盘提醒也由 AI 来写：打开 GitHub 仓库 → Settings → Secrets and variables → Actions → New repository secret，Name 填 <b>DEEPSEEK_API_KEY</b>，Secret 填同一个 key，保存。</p>
+    <p class="note">后台盯盘不需要这个 key 也能运行（用规则文字提醒）。想让盯盘提醒也由 AI 来写：在跑数据更新的 Mac 上建 <b>~/.config/money/env</b>，写一行 <b>export ANTHROPIC_API_KEY=…</b>（Claude）或 <b>export DEEPSEEK_API_KEY=…</b>（DeepSeek），两个都有时用 Claude。</p>
     <div class="btnrow"><button class="btn" type="button" data-ai="savekey">保存</button>${AIS.key ? '<button class="btn ghost" type="button" data-ai="testkey">测试连接</button><button class="btn ghost" type="button" data-ai="delkey">删除 key</button>' : ''}</div>
     <div id="ai-test" class="note" hidden></div>
   </section>
@@ -1929,7 +1929,10 @@ function ledgerAction(act, t) {
  */
 const AI_LS = 'money.ai';
 let AIS = { key: '', model: C.ai.defaultModel, auto: 'change' };
-try { const a = JSON.parse(localStorage.getItem(AI_LS) || 'null'); if (a && typeof a === 'object') AIS = Object.assign(AIS, { key: typeof a.key === 'string' ? a.key : '', model: C.ai.models.some(m => m.id === a.model) ? a.model : C.ai.defaultModel, auto: a.auto === 'off' ? 'off' : 'change' }); } catch (e) { /* 读不到就当没设置 */ }
+const isClaude = (k = AIS.key) => /^sk-ant-/.test(k || '');   // Anthropic 的 key 以 sk-ant- 开头
+const aiModels = (k = AIS.key) => isClaude(k) ? C.ai.claude.models : C.ai.models;
+const aiName = () => isClaude() ? 'Claude' : 'DeepSeek';
+try { const a = JSON.parse(localStorage.getItem(AI_LS) || 'null'); if (a && typeof a === 'object') AIS = Object.assign(AIS, { key: typeof a.key === 'string' ? a.key : '', model: [...C.ai.models, ...C.ai.claude.models].some(m => m.id === a.model) ? a.model : C.ai.defaultModel, auto: a.auto === 'off' ? 'off' : 'change' }); } catch (e) { /* 读不到就当没设置 */ }
 const saveAI = () => { try { localStorage.setItem(AI_LS, JSON.stringify(AIS)); } catch (e) { toast('浏览器不允许保存设置'); } };
 let MARKET_AI = null;   // data/ai-report.json：GitHub 盯盘结果（checked 上次检查时间，history 变化提醒）
 const AI_SYSTEM = `你是一位冷静、不追涨杀跌的基金投资顾问，用简单的中文给完全不懂投资的新手讲解。
@@ -1961,9 +1964,36 @@ function fundContext(f) {
     近1年: f.ret1y, 近3年: f.ret3y, 近3年最大回撤: f.maxDd3y, 规模亿: f.scaleYi, 年费率: totalFee(f), 估值信号: sigOf(f.cat, f).t, 逐年收益: f.yearRets,
     我的判断: { 为什么: f.why, 风险: f.risk, 何时卖: (valOn() && f.exitVal) || f.exit } };
 }
-/* 调用 DeepSeek（OpenAI 兼容接口），流式返回 */
+/* 调用 Claude：用 Anthropic 官方 SDK 流式返回；拒答时服务器自动换模型重试（fallbacks） */
+async function callClaude(messages, onText, signal) {
+  let Anthropic;
+  try { Anthropic = (await import(C.ai.claude.sdk)).default; } catch (e) { throw { code: 'network' }; }
+  const client = new Anthropic({ apiKey: AIS.key, dangerouslyAllowBrowser: true });
+  const model = C.ai.claude.models.some(m => m.id === AIS.model) ? AIS.model : C.ai.claude.defaultModel;
+  let text = '';
+  try {
+    const stream = client.beta.messages.stream({
+      model, max_tokens: C.ai.claude.maxTokens,
+      system: messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined,
+      messages: messages.filter(m => m.role !== 'system'),
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default'
+    }, { signal });
+    stream.on('text', d => { text += d; onText(text, ''); });
+    const msg = await stream.finalMessage();
+    if (msg.stop_reason === 'refusal') throw { code: 'refusal', partial: text };
+  } catch (e) {
+    if (e && e.code) throw e;
+    if (e instanceof Anthropic.APIUserAbortError) throw { code: 'abort', partial: text };
+    if (e instanceof Anthropic.APIConnectionError) throw { code: 'network', partial: text };
+    if (e instanceof Anthropic.APIError) throw { code: e.status, msg: e.error && e.error.error && e.error.error.message };
+    throw { code: 'network', partial: text };
+  }
+  return text;
+}
+/* 调用 DeepSeek（OpenAI 兼容接口），流式返回；key 是 Claude 的就改用 Claude */
 async function callAI(messages, onText, signal) {
   if (!AIS.key) throw { code: 'nokey' };
+  if (isClaude()) return callClaude(messages, onText, signal);
   let res;
   try {
     res = await fetch(C.ai.baseUrl.replace(/\/$/, '') + '/chat/completions', {
@@ -1991,10 +2021,11 @@ async function callAI(messages, onText, signal) {
 }
 function aiError(e) {
   if (!e) return 'AI 调用失败。';
-  if (e.code === 'nokey') return '还没填 DeepSeek API key。到“我的 → AI 助手”里填写。';
-  if (e.code === 'network' && !e.partial) return '连不上 DeepSeek：可能是网络问题，或者浏览器拦截了请求。稍后再试；一直连不上，可以先把“自动解读”关掉，免得每次打开都白试一次。';
-  if (e.code === 401) return 'API key 不对或已失效。到 DeepSeek 开放平台重新生成一个，再填到“我的 → AI 助手”。';
-  if (e.code === 402) return 'DeepSeek 账户余额不足，充值后再试。';
+  if (e.code === 'nokey') return '还没填 API key（DeepSeek 或 Claude）。到“我的 → AI 助手”里填写。';
+  if (e.code === 'refusal') return e.partial ? '（AI 拒绝继续回答，上面是停止前生成的部分）' : 'AI 拒绝回答这个问题，换个问法再试。';
+  if (e.code === 'network' && !e.partial) return `连不上 ${aiName()}：可能是网络问题，或者浏览器拦截了请求。稍后再试；一直连不上，可以先把“自动解读”关掉，免得每次打开都白试一次。`;
+  if (e.code === 401) return `API key 不对或已失效。到 ${isClaude() ? 'Claude 控制台（console.anthropic.com）' : 'DeepSeek 开放平台'}重新生成一个，再填到“我的 → AI 助手”。`;
+  if (e.code === 402 || (e.code === 400 && /credit|balance/i.test(e.msg || ''))) return `${aiName()} 账户余额不足，充值后再试。`;
   if (e.code === 429) return '请求太频繁，等一分钟再试。';
   if (e.code === 'abort') return e.partial ? '（已停止，上面是停止前生成的部分）' : '已停止。';
   if (e.code === 'network' && e.partial) return '（网络中断，上面是中断前生成的部分）';
@@ -2175,7 +2206,9 @@ function aiAction(act, t) {
   else if (act === 'savekey') {
     const k = ($('#ai-key').value || '').trim();
     if (k && !/^sk-[A-Za-z0-9_-]{10,}$/.test(k)) { toast('key 的格式不对，一般是 sk- 开头'); return; }
-    if (k) AIS.key = k; AIS.model = $('#ai-model').value; AIS.auto = $('#ai-auto').value; saveAI(); render(true); toast(AIS.key ? '已保存' : '已保存设置（还没有 key）');
+    if (k) AIS.key = k; AIS.model = $('#ai-model').value;
+    if (!aiModels().some(m => m.id === AIS.model)) AIS.model = isClaude() ? C.ai.claude.defaultModel : C.ai.defaultModel;   // 换了另一家的 key，模型跟着换
+    AIS.auto = $('#ai-auto').value; saveAI(); render(true); toast(AIS.key ? '已保存' : '已保存设置（还没有 key）');
   }
   else if (act === 'delkey') { AIS.key = ''; saveAI(); render(true); toast('已删除 key'); }
   else if (act === 'testkey') {

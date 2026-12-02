@@ -77,7 +77,7 @@
   - 该做的 / 不该做的 / 可以做的，默认按比例照常买（打开估值规则时，写当前估值下规则给的买入倍数）
 - **“我很想卖掉”**：卖之前的 3 个问题、现在卖会把多少浮亏变成真亏、先等 24 小时、真卖了就在打卡里如实记录。
 
-## 盯盘与 AI 助手（DeepSeek，可选）
+## 盯盘与 AI 助手（DeepSeek 或 Claude，可选）
 
 盯盘提醒里的估值档位变化，在默认的按比例买模式下只是参考，不影响你的计划（页面上会注明）；打开估值规则时，定投计划会自动按新档位调整。
 
@@ -88,14 +88,14 @@
   2. 红利低波两个信号开始打架或不再打架（`divPeCap`）
   3. 推荐基金从近一年最高点回撤超过 15%；之后每再加深 10 个百分点才再提醒，回撤修复到 7.5% 以内后重置
   4. 推荐基金净值超过 `staleDays`（10）天没更新（国庆、春节长假约休市 9 天，不算断更）
-  - 没有变化：不调用 AI，只记“上次检查”时间；有变化：DeepSeek 写一条 150 字以内的提醒（没设密钥时用规则文字）
+  - 没有变化：不调用 AI，只记“上次检查”时间；有变化：AI 写一条 150 字以内的提醒（没设密钥时用规则文字）
   - 结果在 `data/ai-report.json`：`checked` 上次检查时间，`state` 上次的信号状态，`history` 最近 60 条提醒
   - 第一次运行只记录状态，不发提醒
-  - 开启 AI 写提醒：在 Mac 上建 `~/.config/money/env`，写一行 `export DEEPSEEK_API_KEY=你的密钥`（只在本机，不进仓库）；在 GitHub 手动跑时用仓库 Secrets 里的 `DEEPSEEK_API_KEY`
-- **网页里的 AI**：我的 → AI 助手，填 DeepSeek API key（只保存在这台设备浏览器的 `money.ai`，不进备份，不上传）
+  - 开启 AI 写提醒：在 Mac 上建 `~/.config/money/env`，写一行 `export ANTHROPIC_API_KEY=你的密钥`（Claude）或 `export DEEPSEEK_API_KEY=你的密钥`（只在本机，不进仓库），两个都有时用 Claude。用 Claude 还要先装官方 SDK：`python3 -m pip install --user anthropic==0.125.0`（Mac 自带的 Python 3.9 能装的最新版）；在 GitHub 手动跑时用仓库 Secrets 里的 `DEEPSEEK_API_KEY`
+- **网页里的 AI**：我的 → AI 助手，填 DeepSeek 或 Claude 的 API key，按 key 自动判断用哪家（`sk-ant-` 开头是 Claude，用 jsDelivr 上的 Anthropic 官方 SDK 调用，拒答时服务器自动换模型重试）。key 只保存在这台设备浏览器的 `money.ai`，不进备份，不上传）
   - 买卖分析页：“让 AI 解读本月建议”、直接提问、盯盘历史提醒；基金详情页：“问 AI 这只基金”
   - 自动解读：打开网站时，只有操作建议变了（按每只基金的建议生成“指纹”对比），或者到了每月定投日，才重新解读
-  - 提问时会把持仓金额、本页建议和市场数据发给 DeepSeek（不发名字）
+  - 提问时会把持仓金额、本页建议和市场数据发给 DeepSeek 或 Claude（不发名字）
 - AI 只负责解释，不改变规则引擎的买卖建议。提示词在 `app.js` 的 `AI_SYSTEM` 和 `scripts/ai_report.py` 的 `SYSTEM`。
 
 ## 文件说明

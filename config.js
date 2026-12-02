@@ -179,7 +179,18 @@ window.CONFIG = {
       { id: 'deepseek-reasoner', n: '深度思考（deepseek-reasoner，更慢）' }
     ],
     defaultModel: 'deepseek-chat',
-    maxTokens: 1500
+    maxTokens: 1500,
+    // 填的 key 以 sk-ant- 开头时改用 Claude（Anthropic 官方 SDK，从 jsDelivr 加载）
+    claude: {
+      sdk: 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.10.0/+esm',
+      models: [
+        { id: 'claude-opus-5-5', n: 'Claude Opus 5.5（最好，较贵）' },
+        { id: 'claude-sonnet-5-5', n: 'Claude Sonnet 5.5（便宜一半）' },
+        { id: 'claude-haiku-5-5', n: 'Claude Haiku 5.5（最便宜）' }
+      ],
+      defaultModel: 'claude-opus-5-5',
+      maxTokens: 16000
+    }
   },
 
   avoidOptions: ['白酒', '医药', '科技', '新能源', '军工', '房地产', '银行', '半导体']

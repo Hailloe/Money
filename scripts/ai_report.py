@@ -2,7 +2,7 @@
 """
 自动盯盘：每次数据更新后检查信号有没有“值得告诉你”的变化。
   - 没有变化：不调用 AI，只记录“已检查”的时间。
-  - 有变化：才让 DeepSeek 写一条简短提醒（变了什么、意味着什么、要不要动），存进 data/ai-report.json 的历史里。
+  - 有变化：才让 AI（Claude 或 DeepSeek）写一条简短提醒（变了什么、意味着什么、要不要动），存进 data/ai-report.json 的历史里。
 只用公开的市场数据（data/data.json），不涉及任何人的持仓。
 
 触发提醒的变化（阈值来自 config.js 的 rules，和网页用的是同一套）：
@@ -12,9 +12,10 @@
   4. 数据断更超过 staleDays 天
 第一次运行只记录当前状态，不发提醒。
 
-AI 提醒需要仓库密钥 DEEPSEEK_API_KEY（Settings → Secrets and variables → Actions）。没有密钥时照样检查变化，
-提醒内容用规则自动生成的文字，不调用 AI。
-手动运行：DEEPSEEK_API_KEY=sk-xxx python3 scripts/ai_report.py
+AI 提醒需要 ANTHROPIC_API_KEY（Claude）或 DEEPSEEK_API_KEY（DeepSeek），两个都有时用 Claude。在 Mac 上写在
+~/.config/money/env 里。用 Claude 还要先装官方 SDK：python3 -m pip install --user anthropic==0.125.0。
+没有 key 时照样检查变化，提醒内容用规则自动生成的文字，不调用 AI。
+手动运行：ANTHROPIC_API_KEY=sk-ant-xxx python3 scripts/ai_report.py
 """
 import json, os, re, sys, datetime, urllib.request, urllib.error
 
@@ -23,6 +24,7 @@ DATA = os.path.join(ROOT, 'data', 'data.json')
 OUT = os.path.join(ROOT, 'data', 'ai-report.json')
 CONFIG = os.path.join(ROOT, 'config.js')
 MODEL = os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')
+CLAUDE_MODEL = os.environ.get('CLAUDE_MODEL', 'claude-opus-5-5')
 TZ = datetime.timezone(datetime.timedelta(hours=8))
 NOW = datetime.datetime.now(TZ)
 KEEP = 60                      # 历史保留条数
@@ -182,11 +184,15 @@ def rules_text(changes):
     return '；'.join(t for _, t in changes) + '。' + end
 
 
-def ai_write(changes, data, key):
+def ai_payload(changes, data):
     m = data.get('market', {})
-    payload = {'日期': NOW.strftime('%Y-%m-%d'), '变化': changes,
+    return {'日期': NOW.strftime('%Y-%m-%d'), '变化': changes,
                '当前估值': {k: m.get(k) for k in ('hs300', 'divLowVol', 'sp500', 'ndx', 'cgb10y', 'ust10y')},
                '说明': '网站默认按比例每月定投，不看估值；用户可以在偏好里打开估值规则（估值越低买得越多，“很贵”时只买一半，很贵且赚 50% 分批止盈）。提醒里不要让用户自己改金额，照页面上的“本月定投计划”执行。'}
+
+
+def ai_write(changes, data, key):
+    payload = ai_payload(changes, data)
     body = json.dumps({'model': MODEL, 'temperature': 0.2, 'max_tokens': 500,
                        'messages': [{'role': 'system', 'content': SYSTEM},
                                     {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]}).encode()
@@ -194,6 +200,20 @@ def ai_write(changes, data, key):
                                  headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
     with urllib.request.urlopen(req, timeout=120) as r:
         return json.loads(r.read().decode())['choices'][0]['message']['content'].strip()
+
+
+def claude_write(changes, data, key):
+    """用 Claude 写提醒（Anthropic 官方 SDK）。拒答时服务器自动换模型重试（fallbacks）。
+    需要先装 SDK：python3 -m pip install --user anthropic==0.125.0（本机 Python 3.9 能装的最新版）。"""
+    import anthropic
+    client = anthropic.Anthropic(api_key=key)
+    msg = client.beta.messages.create(
+        model=CLAUDE_MODEL, max_tokens=16000, system=SYSTEM,
+        messages=[{'role': 'user', 'content': json.dumps(ai_payload(changes, data), ensure_ascii=False)}],
+        betas=['server-side-fallback-2026-07-01'], extra_body={'fallbacks': 'default'})
+    if msg.stop_reason == 'refusal':
+        raise ValueError('Claude 拒绝回答')
+    return ''.join(b.text for b in msg.content if b.type == 'text').strip()
 
 
 def main():
@@ -225,12 +245,15 @@ def main():
             print('已检查，没有值得提醒的变化')
         else:
             key = os.environ.get('DEEPSEEK_API_KEY', '').strip()
+            ckey = os.environ.get('ANTHROPIC_API_KEY', '').strip()
             text, model = None, 'rules'
-            if key:
-                try:
+            try:
+                if ckey:   # 两个 key 都有时用 Claude
+                    text, model = claude_write([t for _, t in changes], data, ckey), CLAUDE_MODEL
+                elif key:
                     text, model = ai_write([t for _, t in changes], data, key), MODEL
-                except Exception as e:  # noqa: BLE001
-                    print('AI 写提醒失败，改用规则文字：', e)
+            except Exception as e:  # noqa: BLE001
+                print('AI 写提醒失败，改用规则文字：', e)
             if not text:
                 text = rules_text(changes)
             report['history'].insert(0, {'date': NOW.strftime('%Y-%m-%d %H:%M'), 'changes': [t for _, t in changes], 'text': text, 'model': model})
