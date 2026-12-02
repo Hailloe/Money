@@ -521,7 +521,8 @@ def kline_secids():
 
 
 def fetch_kline(secid):
-    """最近 250 个交易日的日线，每行“日期,收盘价,成交量”，网页用来画 MACD 和成交量。"""
+    """最近 250 个交易日的日线，每行“日期,收盘价,成交量,开盘价,最高价,最低价”，网页用来画 K 线、MACD 和成交量。
+    主动基金只有“日期,累计净值,0”，网页画成走势线。"""
     if secid.startswith('nav.'):   # 主动基金：用累计净值代替收盘价，没有成交量
         src = get(f'https://fund.eastmoney.com/pingzhongdata/{secid[4:]}.js')
         acc = [x for x in (js_var(src, 'Data_ACWorthTrend') or []) if x[1] is not None][-250:]
@@ -532,11 +533,12 @@ def fetch_kline(secid):
         name, ks = kline_qq(secid)
     except Exception:  # noqa: BLE001 - 腾讯没有的（中证、国证指数）或者暂时取不到，改用东方财富
         url = (f'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&fields1=f1,f2,f3'
-               '&fields2=f51,f53,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
+               '&fields2=f51,f52,f53,f54,f55,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
         d = json.loads(get(url, referer='https://quote.eastmoney.com/', timeout=8))['data']
         if not d or len(d.get('klines') or []) < 60:
             raise ValueError('K 线不足 60 天')
-        name, ks = d['name'], d['klines']
+        name = d['name']
+        ks = [','.join(x.split(',')[i] for i in (0, 2, 5, 1, 3, 4)) for x in d['klines']]
     # 还没收盘的当天这一根去掉，只留完整的日线（美股按纽约时间 16:00 收盘）
     if secid.startswith('100.'):
         now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
@@ -565,7 +567,7 @@ def kline_qq(secid):
     if len(rows) < 60:
         raise ValueError('K 线不足 60 天')
     name = ((d.get('qt') or {}).get(code) or [None, secid])[1]
-    return name, [f'{r[0]},{r[2]},{int(float(r[5] or 0))}' for r in rows]
+    return name, [f'{r[0]},{r[2]},{int(float(r[5] or 0))},{r[1]},{r[3]},{r[4]}' for r in rows]
 
 
 def update_klines(kl):

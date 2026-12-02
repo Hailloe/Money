@@ -743,7 +743,7 @@ function fetchRef(secid) {
 /* 日 K 线：每天更新数据时抓好存在 data.json 里（东方财富的 K 线接口在浏览器里经常断开） */
 function klineOf(secid) {
   const d = M.kline && M.kline[secid]; if (!d || !d.k || d.k.length < 60) return null;
-  return { name: d.name, rows: d.k.map(k => { const x = k.split(','); return { t: x[0], c: +x[1], v: +x[2] }; }) };
+  return { name: d.name, rows: d.k.map(k => { const x = k.split(','); return { t: x[0], c: +x[1], v: +x[2], o: x[3] ? +x[3] : null, hi: x[4] ? +x[4] : null, lo: x[5] ? +x[5] : null }; }) };
 }
 /* MACD(12,26,9) */
 function macdRows(k) {
@@ -826,6 +826,28 @@ function macdChart(rows) {
   g += `<path d="${path('dif')}" fill="none" stroke="var(--fg)" stroke-width="1.6"/><path d="${path('dea')}" fill="none" stroke="var(--warn)" stroke-width="1.6"/>`;
   rows.forEach((r, i) => g += `<rect x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent" data-tip="${esc(`${r.t}　DIF ${fm(r.dif)}　DEA ${fm(r.dea)}　柱 ${fm(r.h)}`)}"/>`);
   return `<div class="tbox"><svg viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="MACD 图，红柱为 DIF 在 DEA 上方，绿柱为下方">${g}</svg></div>`;
+}
+/* 日 K 线：红涨绿跌的蜡烛 + 5 日、20 日均线；没有开高低价时（场外基金只有净值）画成走势线 */
+function candleChart(all, n) {
+  const ma = k => all.map((_, i) => i >= k - 1 ? all.slice(i - k + 1, i + 1).reduce((s, r) => s + r.c, 0) / k : null);
+  const m5 = ma(5).slice(-n), m20 = ma(20).slice(-n), rows = all.slice(-n), ohlc = rows.every(r => r.o != null);
+  const Wd = 640, h = 220, pad = { l: 52, r: 12, t: 12, b: 24 }, iw = Wd - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const vals = rows.flatMap((r, i) => [ohlc ? r.hi : r.c, ohlc ? r.lo : r.c, m5[i], m20[i]]).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const sp = (hi - lo) || hi * .01 || 1; lo -= sp * .05; hi += sp * .05;
+  const slot = iw / rows.length, x = i => pad.l + slot * (i + .5), y = v => pad.t + ih * (hi - v) / (hi - lo), bw = Math.max(1, slot * .6);
+  const fy = v => Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(Math.abs(v) >= 10 ? 2 : 3);
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; g += `<line x1="${pad.l}" x2="${Wd - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" style="fill:var(--faint)">${fy(v)}</text>`; }
+  [0, Math.floor((rows.length - 1) / 2), rows.length - 1].forEach((i, k) => g += `<text x="${x(i)}" y="${h - 6}" text-anchor="${k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}" style="fill:var(--faint)">${rows[i].t.slice(5)}</text>`);
+  if (ohlc) rows.forEach((r, i) => {
+    const col = r.c >= r.o ? 'var(--up)' : 'var(--down)', top = y(Math.max(r.o, r.c));
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(r.hi)}" y2="${y(r.lo)}" stroke="${col}" pointer-events="none"/><rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(.8, y(Math.min(r.o, r.c)) - top)}" fill="${col}" pointer-events="none"/>`;
+  });
+  else g += `<path d="${rows.map((r, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(r.c).toFixed(1)).join(' ')}" fill="none" stroke="var(--brand)" stroke-width="2"/>`;
+  const line = (ms, col) => { const p = ms.map((v, i) => v == null ? null : `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).filter(Boolean); return p.length > 1 ? `<path d="M${p.join(' L')}" fill="none" stroke="${col}" stroke-width="1.3"/>` : ''; };
+  g += line(m5, 'var(--fg)') + line(m20, 'var(--warn)');
+  rows.forEach((r, i) => g += `<rect x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent" data-tip="${esc(ohlc ? `${r.t}　开 ${fy(r.o)}　高 ${fy(r.hi)}　低 ${fy(r.lo)}　收 ${fy(r.c)}` : `${r.t}　${fy(r.c)}`)}"/>`);
+  return `<div class="tbox"><svg viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="${ohlc ? '日 K 线图，红色为当天上涨，绿色为下跌' : '净值走势图'}，黑线为 5 日均线，橙线为 20 日均线">${g}</svg></div>`;
 }
 /* 成交量图：红绿柱（当天涨红跌绿）+ 前 20 日平均量线 */
 function volChart(rows) {
@@ -1230,7 +1252,7 @@ const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(c
 const emQuote = code => { const [m, c] = ((C.liveRef || {})[code] || '').split('.'); return m === '1' ? `https://quote.eastmoney.com/sh${c}.html` : m === '0' ? `https://quote.eastmoney.com/sz${c}.html` : m === '100' ? `https://quote.eastmoney.com/gb/zs${c}.html` : ''; };
 const emBtn = code => emQuote(code) ? `<a class="btn ghost" href="${emQuote(code)}" target="_blank" rel="noopener">在东方财富看 K 线 ↗</a>` : '';
 const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
-const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
+const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
 /* 不在选基名单里的持仓和只观察的基金：只显示金额、盘中涨跌、MACD 和成交量 */
 function viewChart(code) {
   const it = P.items.find(i => i.code === code); if (!macdRef(code)) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
@@ -1262,12 +1284,15 @@ function loadMacd(code, secid) {
       <div class="stat"><span class="k">柱</span><span class="v n ${cls(L.h)}">${macdFmt(L.h)}</span></div>
       ${VL.ratio == null ? '' : `<div class="stat"><span class="k">量比（${VL.t.slice(5)}）</span><span class="v n">${VL.ratio.toFixed(2)} · ${vlvl}</span></div>`}
     </div>
+    <p class="strong" style="margin:4px 0 2px;font-size:13px">${nav ? '累计净值走势' : '日 K 线 · ' + nm(k.name)}</p>
+    ${candleChart(k.rows, 120)}
+    <p class="strong" style="margin:14px 0 2px;font-size:13px">MACD</p>
     <p class="sub">${bar}，DIF 在 0 轴${L.dif >= 0 ? '上方' : '下方'}。${cross}</p>
     ${macdChart(rs.slice(-120))}
     ${nav && !vk ? '' : `<p class="strong" style="margin:14px 0 2px;font-size:13px">成交量 · ${nm(V.name)}${nav ? '（参考指数，不是基金自己的）' : ''}</p>
     ${vtxt ? `<p class="sub">${vtxt}</p>` : ''}
     ${volChart(vr.slice(-120))}`}
-    <p class="note">${nav ? `这只基金没有对应的 ETF，MACD 按基金自己的累计净值计算，截至 ${L.t}（净值每天晚上公布）。${vk ? `基金自己没有成交量，下面的成交量是${nm(V.name)}的，只说明这个市场在放量还是缩量。` : '这只基金没有成交量。'}` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav && !vk ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
+    <p class="note">${nav ? `这只基金没有对应的 ETF，MACD 按基金自己的累计净值计算，截至 ${L.t}（净值每天晚上公布）。${vk ? `基金自己没有成交量，下面的成交量是${nm(V.name)}的，只说明这个市场在放量还是缩量。` : '这只基金没有成交量。'}` : `MACD 按${nm(k.name)}的日线收盘价计算，截至 ${L.t}，每天收盘后随数据一起更新。`}${nav ? '' : 'K 线红色是当天收盘高于开盘，绿色相反（前复权）；'}走势图上黑线是 5 日均线，橙线是 20 日均线。MACD 里 DIF 是黑线（深色模式下是白线），DEA 是橙线；DIF 上穿 DEA 叫金叉，下穿叫死叉。${nav && !vk ? '' : '成交量柱当天涨为红、跌为绿，橙线是前 20 个交易日的平均量；量比 1.5 倍以上算放量，0.7 倍以下算缩量。'}MACD 和量价都只看过去的数据，经常发出假信号；组合按比例再平衡，不按它们买卖。</p>`;
 }
 function loadLive(code) {
   if (macdRef(code)) loadMacd(code, macdRef(code));
