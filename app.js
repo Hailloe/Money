@@ -745,10 +745,10 @@ function klineOf(secid) {
   const d = M.kline && M.kline[secid]; if (!d || !d.k || d.k.length < 60) return null;
   return { name: d.name, rows: d.k.map(k => { const x = k.split(','); return { t: x[0], c: +x[1], v: +x[2], o: x[3] ? +x[3] : null, hi: x[4] ? +x[4] : null, lo: x[5] ? +x[5] : null }; }) };
 }
-/* MACD(12,26,9) */
+/* MACD(6,13,5)：比常用的 12/26/9 快一倍，信号更早，假信号也更多 */
 function macdRows(k) {
   const ema = (xs, n) => { const a = 2 / (n + 1); let e = xs[0]; return xs.map(x => (e = x * a + e * (1 - a))); };
-  const close = k.rows.map(r => r.c), e12 = ema(close, 12), e26 = ema(close, 26), dif = close.map((_, i) => e12[i] - e26[i]), dea = ema(dif, 9);
+  const close = k.rows.map(r => r.c), ef = ema(close, 6), es = ema(close, 13), dif = close.map((_, i) => ef[i] - es[i]), dea = ema(dif, 5);
   return k.rows.map((r, i) => ({ t: r.t, dif: dif[i], dea: dea[i], h: 2 * (dif[i] - dea[i]) }));
 }
 /* 成交量：每天的量、涨跌、前 20 个交易日的平均量和量比 */
@@ -1252,7 +1252,7 @@ const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(c
 const emQuote = code => { const [m, c] = ((C.liveRef || {})[code] || '').split('.'); return m === '1' ? `https://quote.eastmoney.com/sh${c}.html` : m === '0' ? `https://quote.eastmoney.com/sz${c}.html` : m === '100' ? `https://quote.eastmoney.com/gb/zs${c}.html` : ''; };
 const emBtn = code => emQuote(code) ? `<a class="btn ghost" href="${emQuote(code)}" target="_blank" rel="noopener">在东方财富看 K 线 ↗</a>` : '';
 const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
-const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
+const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3><span class="sub">MACD 6 · 13 · 5</span></div><p class="note">正在读取…</p></section>';
 /* 不在选基名单里的持仓和只观察的基金：只显示金额、盘中涨跌、MACD 和成交量 */
 function viewChart(code) {
   const it = P.items.find(i => i.code === code); if (!macdRef(code)) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
