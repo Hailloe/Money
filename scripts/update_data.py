@@ -528,12 +528,15 @@ def fetch_kline(secid):
         if len(acc) < 60:
             raise ValueError('净值不足 60 天')
         return {'name': js_var(src, 'fS_name'), 'k': [f'{ms_to_date(t).isoformat()},{v},0' for t, v in acc]}
-    url = (f'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&fields1=f1,f2,f3'
-           '&fields2=f51,f53,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
-    d = json.loads(get(url, referer='https://quote.eastmoney.com/', timeout=8))['data']
-    if not d or len(d.get('klines') or []) < 60:
-        raise ValueError('K 线不足 60 天')
-    ks = d['klines']
+    try:
+        name, ks = kline_qq(secid)
+    except Exception:  # noqa: BLE001 - 腾讯没有的（中证、国证指数）或者暂时取不到，改用东方财富
+        url = (f'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid={secid}&fields1=f1,f2,f3'
+               '&fields2=f51,f53,f56&klt=101&fqt=1&end=20500101&lmt=250&ut=fa5fd1943c7b386f172d6893dbfba10b')
+        d = json.loads(get(url, referer='https://quote.eastmoney.com/', timeout=8))['data']
+        if not d or len(d.get('klines') or []) < 60:
+            raise ValueError('K 线不足 60 天')
+        name, ks = d['name'], d['klines']
     # 还没收盘的当天这一根去掉，只留完整的日线（美股按纽约时间 16:00 收盘）
     if secid.startswith('100.'):
         now = datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York'))
@@ -542,7 +545,27 @@ def fetch_kline(secid):
         now, close_h = datetime.datetime.now(TZ), 15
     if ks[-1].startswith(now.date().isoformat()) and now.hour < close_h:
         ks = ks[:-1]
-    return {'name': d['name'], 'k': ks}
+    return {'name': name, 'k': ks}
+
+
+# 东方财富的行情代码换成腾讯的：沪市 1.xxx → shxxx，深市 0.xxx → szxxx，美股指数单独对应
+QQ_US = {'100.NDX100': 'usNDX', '100.SPX': 'usINX'}
+
+
+def kline_qq(secid):
+    """腾讯日线（前复权），东方财富的 K 线接口经常挡住本机，所以先用腾讯。中证、国证指数腾讯没有，会抛错。"""
+    m, _, c = secid.partition('.')
+    code = QQ_US.get(secid) or {'1': 'sh', '0': 'sz'}.get(m, '?') + c
+    if code.startswith('?'):
+        raise ValueError('腾讯没有这个代码')
+    api = 'usfqkline' if code.startswith('us') else 'fqkline'
+    d = json.loads(get(f'https://web.ifzq.gtimg.cn/appstock/app/{api}/get?param={code},day,,,250,qfq',
+                       referer='https://gu.qq.com/', timeout=10), strict=False)['data'][code]
+    rows = d.get('qfqday') or d.get('day') or []
+    if len(rows) < 60:
+        raise ValueError('K 线不足 60 天')
+    name = ((d.get('qt') or {}).get(code) or [None, secid])[1]
+    return name, [f'{r[0]},{r[2]},{int(float(r[5] or 0))}' for r in rows]
 
 
 def update_klines(kl):
@@ -564,7 +587,8 @@ def update_klines(kl):
         if not failed or (rnd and len(failed) == len(todo)):   # 全部成功，或者整轮都失败（接口把我们挡住了）就不再试
             break
         todo = failed
-    return kl
+    keep = kline_secids()   # config.js 里不再用的代码（比如换过的指数）不留在 data.json 里
+    return {k: v for k, v in kl.items() if k in keep}
 
 
 def main():
