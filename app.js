@@ -678,7 +678,25 @@ function monthView(A) {
   if (!sn) { sn = makeSnap(A); P.monthPlan = sn; save(); }
   const B = applySnap(A, sn); B.askHeld = !!sn.ask && !monthDone(); return B;
 }
-function analyzeM() { return monthView(analyze()); }
+function analyzeM() { return sellDest(monthView(analyze())); }
+/* 每只要卖的基金直接写清楚卖出的钱买哪只：把“本月多出来的钱怎么买”里的金额整笔分给卖出的基金，
+   大的先分，每只卖出尽量只对应一两只买入，不拆成很多小钱（锁定的本月计划也适用） */
+function sellDest(A) {
+  const sells = A.advice.filter(x => x.adv.k === 'sell' && x.adv.amt >= 1 && !x.adv.why.some(w => w.includes('卖出的钱到账后买')));
+  const buys = (A.reinvest || []).filter(r => r.fund && r.amt >= 1).map(r => ({ f: r.fund, left: r.amt }));
+  if (!sells.length || !buys.length) return A;
+  sells.slice().sort((a, b) => b.adv.amt - a.adv.amt).forEach(x => {
+    const k = x.adv.why.findIndex(w => /钱放进[^。]*。|钱按下面“本月多出来的钱怎么买”去买。/.test(w)); if (k < 0) return;
+    let rem = x.adv.amt; const parts = [];
+    while (rem >= 1) { const b = buys.reduce((m, q) => q.left > m.left ? q : m); if (b.left < 1) break; const v = Math.min(rem, b.left); parts.push({ f: b.f, v }); b.left -= v; rem -= v; }
+    if (!parts.length) return;
+    const why = x.adv.why.slice();
+    why[k] = why[k].replace(/钱放进[^。]*。|钱按下面“本月多出来的钱怎么买”去买。/, '') +
+      `卖出的钱到账后买：${parts.map(q => `${q.f.short || q.f.name}（${q.f.code}）${fmt(q.v)}`).join('、')}${rem >= 1 ? `，其余 ${fmt(rem)} 留在银行卡` : ''}。`;
+    x.adv = Object.assign({}, x.adv, { why });
+  });
+  return A;
+}
 /* 本月已经打卡“全部照做”或一键记过账：计划不再变 */
 function monthDone() { const mk = monthKey(), j = P.journal.find(x => x.m === mk); return !!(j && j.choice === 'full') || !!(P.ledger && P.ledger.txns.some(t => t.plan === mk)); }
 /* 锁定以后持仓的变化，能不能用“照着本月计划买卖了”来解释：
@@ -2186,7 +2204,7 @@ function render(force) {
 }
 function renderInner(force) {
   const h = (location.hash || '#home').slice(1);
-  const A0 = analyze(); syncSellPlans(A0); const A = monthView(A0);
+  const A0 = analyze(); syncSellPlans(A0); const A = sellDest(monthView(A0));
   let html, tab = h.split('-')[0];
   if (h.startsWith('fund-')) { html = viewFund(h.slice(5), A); tab = 'funds'; }
   else if (h.startsWith('chart-')) { html = viewChart(h.slice(6)); tab = 'holdings'; }
