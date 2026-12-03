@@ -94,7 +94,7 @@
   - 开启 AI 写提醒：在 Mac 上建 `~/.config/money/env`，写一行 `export ANTHROPIC_API_KEY=你的密钥`（Claude）或 `export DEEPSEEK_API_KEY=你的密钥`（只在本机，不进仓库），两个都有时用 Claude。用 Claude 还要先装官方 SDK：`python3 -m pip install --user anthropic==0.125.0`（Mac 自带的 Python 3.9 能装的最新版）；在 GitHub 手动跑时用仓库 Secrets 里的 `DEEPSEEK_API_KEY`
 - **网页里的 AI**：我的 → AI 助手，填 DeepSeek 或 Claude 的 API key，按 key 自动判断用哪家（`sk-ant-` 开头是 Claude，用 jsDelivr 上的 Anthropic 官方 SDK 调用，拒答时服务器自动换模型重试）。key 只保存在这台设备浏览器的 `money.ai`，不进备份，不上传）
   - 买卖分析页：“让 AI 解读本月建议”、直接提问、盯盘历史提醒；基金详情页：“问 AI 这只基金”
-  - 每个页面右下角的“AI”按钮：AI 顾问，连续对话。每次提问都附上最新的持仓、规则建议，以及正在看的基金、所有持仓和观察基金的 K 线、均线、MACD（6/13/5）和量比摘要。对话只保存在这次打开的网页里，刷新就清空
+  - 每个页面右下角的“AI”按钮：AI 顾问，连续对话。每次提问都附上最新的持仓、规则建议，以及正在看的基金、所有持仓和观察基金的 K 线、均线、MACD（12/26/9）和量比摘要。对话只保存在这次打开的网页里，刷新就清空
   - 自动解读：打开网站时，只有操作建议变了（按每只基金的建议生成“指纹”对比），或者到了每月定投日，才重新解读
   - 提问时会把持仓金额、本页建议和市场数据发给 DeepSeek 或 Claude（不发名字）
 - AI 只负责解释，不改变规则引擎的买卖建议。提示词在 `app.js` 的 `AI_SYSTEM` 和 `scripts/ai_report.py` 的 `SYSTEM`。
@@ -268,7 +268,7 @@
 ## 数据来源
 - 基金净值、规模、经理：天天基金 `fund.eastmoney.com/pingzhongdata/{代码}.js`
 - 盘中参考涨跌：东方财富行情 `push2.eastmoney.com/api/qt/ulist.np/get`（JSONP），每只基金对应哪只 ETF 或指数见 `config.js` 的 `liveRef`
-- 日 K 线、MACD（日线，6/13/5）和成交量：腾讯 K 线 `web.ifzq.gtimg.cn`（前复权；沪深 ETF、上证和深证指数、美股指数），腾讯没有的中证、国证指数用东方财富 K 线 `push2his.eastmoney.com/api/qt/stock/kline/get`，每次数据更新时抓 `liveRef` 和 `volRef` 里每只 ETF 或指数最近 250 个交易日的开盘价、最高价、最低价、收盘价和成交量，存在 `data.json` 的 `market.kline`（这个接口在浏览器里经常断开，所以不在网页里实时读）。成交量对 A 股 ETF 看它跟踪的指数，见 `config.js` 的 `volRef`。不在选基名单里的持仓，只要在 `liveRef` 里配了 ETF（或者是 `navMacd` 里没有对应 ETF 的主动基金、债券基金，按累计净值算；这些基金自己没有成交量，`volRef` 里可以用 `nav.代码` 给它配一个参考指数的成交量，网页上会标明是参考指数），在持仓里点名字就能打开一个只有金额、盘中涨跌、K 线（按净值算的基金是净值走势线）、MACD 和成交量的页面
+- 日 K 线、MACD（日线，12/26/9）和成交量：腾讯 K 线 `web.ifzq.gtimg.cn`（前复权；沪深 ETF、上证和深证指数、美股指数），腾讯没有的中证、国证指数用东方财富 K 线 `push2his.eastmoney.com/api/qt/stock/kline/get`，每次数据更新时抓 `liveRef` 和 `volRef` 里每只 ETF 或指数最近 250 个交易日的开盘价、最高价、最低价、收盘价和成交量，存在 `data.json` 的 `market.kline`（这个接口在浏览器里经常断开，所以不在网页里实时读）。成交量对 A 股 ETF 看它跟踪的指数，见 `config.js` 的 `volRef`。不在选基名单里的持仓，只要在 `liveRef` 里配了 ETF（或者是 `navMacd` 里没有对应 ETF 的主动基金、债券基金，按累计净值算；这些基金自己没有成交量，`volRef` 里可以用 `nav.代码` 给它配一个参考指数的成交量，网页上会标明是参考指数），在持仓里点名字就能打开一个只有金额、盘中涨跌、K 线（按净值算的基金是净值走势线）、MACD 和成交量的页面
 - 只观察、没买的基金写在 `config.js` 的 `watch`（同时要在 `liveRef` 里配 ETF 行情代码），会出现在“持仓”页的“观察”卡片里，点进去是同一个页面。现在放的是四只半导体：芯片、科创芯片、半导体设备、科创半导体材料设备。
 - 指数估值（市盈率、百分位、股息率）：蛋卷基金指数估值，包括沪深300、红利低波、标普500、纳指100
 - 中国 10 年期国债收益率：东方财富数据中心
