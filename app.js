@@ -745,10 +745,13 @@ function klineOf(secid) {
   const d = M.kline && M.kline[secid]; if (!d || !d.k || d.k.length < 60) return null;
   return { name: d.name, rows: d.k.map(k => { const x = k.split(','); return { t: x[0], c: +x[1], v: +x[2], o: x[3] ? +x[3] : null, hi: x[4] ? +x[4] : null, lo: x[5] ? +x[5] : null }; }) };
 }
-/* MACD(12,26,9)：常用的默认参数 */
+/* MACD 参数：默认常用的 12/26/9；K 线卡片上可以切换成更快的 6/13/5，选择存在这台设备上 */
+const MACD_PS = { std: [12, 26, 9], fast: [6, 13, 5] };
+const macdP = () => MACD_PS[lsGet('money.macd')] || MACD_PS.std;
 function macdRows(k) {
+  const [pf, ps, pd] = macdP();
   const ema = (xs, n) => { const a = 2 / (n + 1); let e = xs[0]; return xs.map(x => (e = x * a + e * (1 - a))); };
-  const close = k.rows.map(r => r.c), ef = ema(close, 12), es = ema(close, 26), dif = close.map((_, i) => ef[i] - es[i]), dea = ema(dif, 9);
+  const close = k.rows.map(r => r.c), ef = ema(close, pf), es = ema(close, ps), dif = close.map((_, i) => ef[i] - es[i]), dea = ema(dif, pd);
   return k.rows.map((r, i) => ({ t: r.t, dif: dif[i], dea: dea[i], h: 2 * (dif[i] - dea[i]) }));
 }
 /* 成交量：每天的量、涨跌、前 20 个交易日的平均量和量比 */
@@ -1252,7 +1255,7 @@ const macdRef = code => (C.liveRef || {})[code] || ((C.navMacd || []).includes(c
 const emQuote = code => { const [m, c] = ((C.liveRef || {})[code] || '').split('.'); return m === '1' ? `https://quote.eastmoney.com/sh${c}.html` : m === '0' ? `https://quote.eastmoney.com/sz${c}.html` : m === '100' ? `https://quote.eastmoney.com/gb/zs${c}.html` : ''; };
 const emBtn = code => emQuote(code) ? `<a class="btn ghost" href="${emQuote(code)}" target="_blank" rel="noopener">在东方财富看 K 线 ↗</a>` : '';
 const fundHref = code => FUND[code] ? '#fund-' + code : macdRef(code) ? '#chart-' + code : '';
-const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3><span class="sub">MACD 12 · 26 · 9</span></div><p class="note">正在读取…</p></section>';
+const MACD_CARD = '<section class="card" id="macd"><div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3></div><p class="note">正在读取…</p></section>';
 /* 不在选基名单里的持仓和只观察的基金：只显示金额、盘中涨跌、MACD 和成交量 */
 function viewChart(code) {
   const it = P.items.find(i => i.code === code); if (!macdRef(code)) return `<div class="view"><button class="back" type="button" data-back>‹ 返回</button><p>没有找到这只基金。</p></div>`;
@@ -1269,7 +1272,8 @@ function viewChart(code) {
 }
 function loadMacd(code, secid) {
   const e = $('#macd'); if (!e) return;
-  const head = e.querySelector('.card-h').outerHTML, k = klineOf(secid), vk = klineOf((C.volRef || {})[secid]);
+  e.dataset.code = code; e.dataset.secid = secid;
+  const cur = macdP().join(' · '), head = `<div class="card-h"><h3>K 线、MACD 和成交量（日线）</h3><div class="seg" role="group" aria-label="MACD 参数">${Object.entries(MACD_PS).map(([id, v]) => `<button class="segbtn" type="button" data-macdp="${id}" aria-pressed="${v.join(' · ') === cur}">${v.join(' · ')}</button>`).join('')}</div></div>`, k = klineOf(secid), vk = klineOf((C.volRef || {})[secid]);
   if (!k) { e.innerHTML = head + '<p class="note">还没有 K 线数据，下次数据更新后会有。</p>'; return; }
   const rs = macdRows(k), L = rs[rs.length - 1], P = rs[rs.length - 2], vsec = (C.volRef || {})[secid] || secid, us = vsec.startsWith('100.'), nm = n => esc(us ? '美股' + n : n);
   let ci = rs.length - 1; while (ci > 0 && (rs[ci].h >= 0) === (rs[ci - 1].h >= 0)) ci--;
@@ -2173,11 +2177,12 @@ window.addEventListener('hashchange', () => { delArm = false; holdDel = null; de
 
 /* ================= 交互 ================= */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-cmp],[data-ff],[data-copy],[data-back],[data-hold],[data-me],[data-relock],[data-ask],[data-clear],#add-btn,[data-checkin],[data-uncheck],[data-user],[data-adduser],[data-delask],[data-delcancel],[data-deluser],[data-export],[data-snooze],[data-riskack],[data-imphint],[data-quizlater],[data-quizlaterdone],[data-import],[data-reset],[data-ai],[data-ledger],[data-cal],[data-calm]');
+  const t = e.target.closest('[data-cmp],[data-ff],[data-copy],[data-back],[data-hold],[data-me],[data-relock],[data-ask],[data-clear],#add-btn,[data-checkin],[data-uncheck],[data-user],[data-adduser],[data-delask],[data-delcancel],[data-deluser],[data-export],[data-snooze],[data-riskack],[data-imphint],[data-quizlater],[data-quizlaterdone],[data-import],[data-reset],[data-ai],[data-ledger],[data-cal],[data-calm],[data-macdp]');
   if (!t) return;
   const d = t.dataset;
   if (d.cmp) { cmpCat = d.cmp; document.querySelectorAll('[data-cmp]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#cmp').innerHTML = compareTable(cmpCat); }
   else if (d.ff) { fundFilter = d.ff; render(true); }
+  else if (d.macdp) { lsSet('money.macd', d.macdp); const m = $('#macd'); loadMacd(m.dataset.code, m.dataset.secid); }
   else if (d.copy) { e.preventDefault(); copyText(d.copy, '已复制 ' + d.copy + '，去支付宝搜索框粘贴'); }
   else if ('back' in d) { if (NAV.length) history.back(); else location.replace('#' + (curView.startsWith('chart-') ? 'holdings' : 'funds')); }
   else if (d.ask) { if (!P.monthPlan) return; if (d.ask === 'keep') { P.monthPlan.ask = false; save(); render(true); toast('好的，本月计划不变'); } else { P.monthPlan = null; save(); render(true); toast('已按最新持仓重算本月计划'); } }
@@ -2361,7 +2366,7 @@ const CHAT = [];        // 这次打开网页后的对话，不存盘：{ role, 
 let chatCtl = null;     // 正在进行的对话请求（和页面上的 AI 解读分开，换页面不会中断）
 const CHAT_SYSTEM = AI_SYSTEM.replace('总长度控制在 400 字以内。', '总长度控制在 500 字以内。') + `
 6. 这是连续对话，用户可能接着上一句追问。每次都会附上最新数据（持仓、规则建议、相关基金的 K 线和 MACD 摘要），以最新数据为准；数据里没有的基金，直接说网站上没有它的数据。
-7. MACD 参数是常用的 12/26/9，金叉死叉和均线只描述过去的走势，经常出现假信号，不能作为买卖依据，提到时要说明这一点。
+7. MACD 用的参数见数据里 MACD 的“参数”（常用的是 12/26/9，6/13/5 更快），金叉死叉和均线只描述过去的走势，经常出现假信号，不能作为买卖依据，提到时要说明这一点。
 8. 你不是持牌投资顾问。用户直接问“买不买、卖不卖”时，说明按页面规则现在该怎么做和原因，并说明最终由用户自己决定。`;
 /* 一只基金的 K 线和 MACD 摘要（给 AI 看） */
 function techOf(code) {
@@ -2373,7 +2378,7 @@ function techOf(code) {
   const vk = klineOf((C.volRef || {})[ref]) || (nav ? null : k), vr = vk && volRows(vk), VL = vr && vr[vr.length - 1];
   return { 看的是: nav ? '基金自己的累计净值' : k.name, 截至: L.t, 最新: r[n].c, 近5日涨跌: chg(5), 近20日涨跌: chg(20), 近60日涨跌: chg(60),
     均线: { 五日: p4(ma(5)), 二十日: p4(ma(20)), 最新价在二十日均线: r[n].c >= ma(20) ? '上方' : '下方' },
-    MACD: { DIF: p4(L.dif), DEA: p4(L.dea), 柱: p4(L.h), DIF在0轴: L.dif >= 0 ? '上方' : '下方', 最近一次交叉: ci > 0 ? `${rs[ci].h >= 0 ? '金叉' : '死叉'} ${rs[ci].t}` : '无' },
+    MACD: { 参数: macdP().join('/'), DIF: p4(L.dif), DEA: p4(L.dea), 柱: p4(L.h), DIF在0轴: L.dif >= 0 ? '上方' : '下方', 最近一次交叉: ci > 0 ? `${rs[ci].h >= 0 ? '金叉' : '死叉'} ${rs[ci].t}` : '无' },
     成交量: VL && VL.ratio ? { 看的是: vk.name + (nav ? '（参考指数，不是基金自己的）' : ''), 量比: +VL.ratio.toFixed(2) } : '没有' };
 }
 function chatContext() {
