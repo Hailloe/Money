@@ -852,6 +852,50 @@ function candleChart(all, n) {
   rows.forEach((r, i) => g += `<rect x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent" data-tip="${esc(ohlc ? `${r.t}　开 ${fy(r.o)}　高 ${fy(r.hi)}　低 ${fy(r.lo)}　收 ${fy(r.c)}` : `${r.t}　${fy(r.c)}`)}"/>`);
   return `<div class="tbox"><svg viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="${ohlc ? '日 K 线图，红色为当天上涨，绿色为下跌' : '净值走势图'}，黑线为 5 日均线，橙线为 20 日均线">${g}</svg></div>`;
 }
+/* 两市成交额（沪深京合计，亿元）：近 21 个交易日的柱子 + 前 20 日平均线；今天盘中的成交额从腾讯行情实时读 */
+let TURN_LIVE = null;   // { t: 'YYYY-MM-DD', hm: 'HH:MM', v: 亿元 }
+const wanYi = v => (v / 1e4).toFixed(2) + ' 万亿';
+function turnoverCard() {
+  const T = (M.turnover || []).map(r => ({ t: r[0], v: r[1] + r[2] + r[3] }));
+  if (T.length < 21) return '';
+  const rows = T.slice(-21), last = rows[20], avg = rows.slice(0, 20).reduce((a, r) => a + r.v, 0) / 20, ratio = last.v / avg;
+  const live = TURN_LIVE && TURN_LIVE.t > last.t ? TURN_LIVE : null, all = live ? [...rows.slice(1), { t: live.t, v: live.v, live: 1 }] : rows;
+  const avgNow = live ? rows.slice(1).reduce((a, r) => a + r.v, 0) / 20 : avg, lvl = r => r >= 1.5 ? '放量' : r <= 0.7 ? '缩量' : '正常';
+  const Wd = 640, h = 180, pad = { l: 52, r: 12, t: 12, b: 24 }, iw = Wd - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const hi = Math.max(...all.map(r => r.v), avgNow) * 1.08, slot = iw / all.length, x = i => pad.l + slot * i, y = v => pad.t + ih * (1 - v / hi);
+  let g = '';
+  for (let k = 0; k <= 3; k++) { const v = hi * k / 3; g += `<line x1="${pad.l}" x2="${Wd - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" style="fill:var(--faint)">${(v / 1e4).toFixed(1)}万亿</text>`; }
+  [0, 10, all.length - 1].forEach((i, k) => g += `<text x="${x(i) + slot / 2}" y="${h - 6}" text-anchor="${k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}" style="fill:var(--faint)">${all[i].t.slice(5)}</text>`);
+  all.forEach((r, i) => g += `<rect x="${x(i) + slot * .2}" y="${y(r.v)}" width="${slot * .6}" height="${y(0) - y(r.v)}" fill="var(--brand)" opacity="${r.live ? .4 : .85}" data-tip="${esc(`${r.t}${r.live ? `（截至 ${live.hm}）` : ''}　${wanYi(r.v)}`)}"/>`);
+  g += `<line x1="${pad.l}" x2="${Wd - pad.r}" y1="${y(avgNow)}" y2="${y(avgNow)}" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1.5" pointer-events="none"/>`;
+  return `<section class="card" id="turnover" aria-label="两市成交额">
+    <div class="card-h"><h3>两市成交额</h3><span class="sub">沪深京合计 · 近 21 个交易日</span></div>
+    <div class="stats">
+      ${live ? `<div class="stat"><span class="k">今天截至 ${live.hm}</span><span class="v n">${wanYi(live.v)}</span></div>` : ''}
+      <div class="stat"><span class="k">${last.t.slice(5)} 全天</span><span class="v n">${wanYi(last.v)}</span></div>
+      <div class="stat"><span class="k">前 20 日平均</span><span class="v n">${wanYi(avgNow)}</span></div>
+      <div class="stat"><span class="k">${last.t.slice(5)} 量比</span><span class="v n">${ratio.toFixed(2)} · ${lvl(ratio)}</span></div>
+    </div>
+    <div class="tbox"><svg viewBox="0 0 ${Wd} ${h}" style="width:100%;min-width:300px;height:auto" role="img" aria-label="近 21 个交易日两市成交额柱状图，橙色虚线是前 20 日平均">${g}</svg></div>
+    <p class="note">量比 = 当天成交额 ÷ 前 20 个交易日平均，1.5 倍以上算放量，0.7 倍以下算缩量。${live ? `今天还没收盘，浅色柱子是截至 ${live.hm} 的成交额，现在是前 20 日平均的 ${(live.v / avgNow * 100).toFixed(0)}%，收盘后才能和全天比。` : ''}成交额只说明市场热不热，不能单独作为买卖依据。数据来自腾讯行情。</p>
+  </section>`;
+}
+function loadTurnover() {
+  const s = document.createElement('script'); s.charset = 'gbk';
+  s.src = 'https://qt.gtimg.cn/q=sh000001,sz399001,bj899050&_=' + Date.now();
+  s.onload = () => {
+    try {
+      const f = ['sh000001', 'sz399001', 'bj899050'].map(c => (window['v_' + c] || '').split('~')), ts = f[0][30] || '';
+      if (f.every(x => x.length > 37 && x[30].slice(0, 8) === ts.slice(0, 8))) {
+        TURN_LIVE = { t: `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`, hm: `${ts.slice(8, 10)}:${ts.slice(10, 12)}`, v: f.reduce((a, x) => a + (+x[37] || 0), 0) / 1e4 };
+        const e = $('#turnover'); if (e) e.outerHTML = turnoverCard();
+      }
+    } catch (err) { /* 读不到就只显示收盘数据 */ }
+    s.remove();
+  };
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}
 /* 成交量图：红绿柱（当天涨红跌绿）+ 前 20 日平均量线 */
 function volChart(rows) {
   const Wd = 640, h = 130, pad = { l: 52, r: 12, t: 10, b: 24 }, iw = Wd - pad.l - pad.r, ih = h - pad.t - pad.b;
@@ -988,6 +1032,7 @@ function viewHome(A) {
         : P.example ? '<p class="muted" style="font-size:13px">录入你自己的持仓以后，每月在这里打卡。</p>' : `<p class="muted" style="font-size:13px">这个月你按建议操作了吗？如实选，系统靠它了解你的习惯。</p><div class="checkin">${Object.entries(CHOICES).map(([k, v]) => `<button class="btn ghost" type="button" data-checkin="${k}">${v.t}</button>`).join('')}</div>`}
     </section>
   </div>
+  ${turnoverCard()}
   <details class="more-sec" id="home-more" ${homeMore ? 'open' : ''}><summary>更多：资产配置、市场温度、资产走势、年化目标</summary><div class="more-in">
   <div class="grid3">
     <section class="card" aria-label="资产配置">
@@ -2167,6 +2212,7 @@ function renderInner(force) {
     if (el) { let d = el.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } el.scrollIntoView(); } else window.scrollTo(0, 0);
   }
   if (h.startsWith('fund-') || h.startsWith('chart-')) loadLive(h.slice(h.indexOf('-') + 1));
+  if ($('#turnover')) loadTurnover();
   const hm = $('#home-more'); if (hm) hm.addEventListener('toggle', () => { homeMore = hm.open; });
   ['ana-more', 'me-more'].forEach(id => { const d = document.getElementById(id); if (!d) return; if (MORE_OPEN[id]) d.open = true; d.addEventListener('toggle', () => { MORE_OPEN[id] = d.open; }); });
   if (tab === 'holdings') bindHoldings();

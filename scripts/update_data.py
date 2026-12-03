@@ -570,6 +570,23 @@ def kline_qq(secid):
     return name, [f'{r[0]},{r[2]},{int(float(r[5] or 0))},{r[1]},{r[3]},{r[4]}' for r in rows]
 
 
+def fetch_turnover():
+    """沪深京三市每天的成交额（亿元），最近 60 个交易日。腾讯 newfqkline 的第 9 列是成交额，单位万元。"""
+    days = {}
+    for code in ('sh000001', 'sz399001', 'bj899050'):
+        d = json.loads(get(f'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={code},day,,,60,qfq',
+                           referer='https://gu.qq.com/', timeout=10), strict=False)['data'][code]
+        for r in d.get('day') or []:
+            days.setdefault(r[0], {})[code] = float(r[8] or 0) / 1e4
+    # 只留三市都有数的日子：[日期, 沪, 深, 京]；收盘前跑的话，今天还没成交完，不存（网页上会实时读今天的）
+    today = NOW.strftime('%Y-%m-%d') if NOW.strftime('%H:%M') < '15:30' else ''
+    rows = [[t, *(round(v[c], 1) for c in ('sh000001', 'sz399001', 'bj899050'))]
+            for t, v in sorted(days.items()) if len(v) == 3 and t != today]
+    if len(rows) < 21:
+        raise ValueError('成交额不足 21 天')
+    return rows
+
+
 def update_klines(kl):
     """K 线接口经常断开连接：失败的隔 15 秒再整轮重试，最多 3 轮；还是失败就保留上次的数据。
     接口有时会暂时挡住本机的全部请求，这时一整轮都失败，就不再重试。"""
@@ -687,6 +704,11 @@ def main():
             status[key] = f'failed (用联接基金代替): {e}'
 
     market['kline'] = update_klines(market.get('kline') or {})
+    try:
+        market['turnover'] = fetch_turnover()
+        status['turnover'] = 'ok'
+    except Exception as e:
+        status['turnover'] = f'failed: {e}'
 
     out = {
         'updated': NOW.strftime('%Y-%m-%d %H:%M'),
