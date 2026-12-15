@@ -407,3 +407,12 @@ td .codeline{margin-top:2px}
   .chat-fab{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 14px);right:max(16px,env(safe-area-inset-right,0px))}
   .chat{left:0;right:0;bottom:0;width:auto;height:calc(100dvh - env(safe-area-inset-top,0px) - 40px);border-radius:14px 14px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);z-index:50}
 }
+/* 新闻页 */
+.nlist{display:grid}
+.nitem{border-top:.5px solid var(--line);padding:10px 0}
+.nitem summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline}
+.nitem summary::-webkit-details-marker{display:none}
+.ntime{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;min-width:38px}
+.ntitle{font-size:15px;line-height:1.45}
+.nitem.hot .ntitle{color:var(--up);font-weight:600}
+.nitem p{margin:6px 0 0 48px;font-size:13px;line-height:1.6;color:var(--muted, var(--faint))}

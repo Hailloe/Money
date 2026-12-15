@@ -933,16 +933,53 @@ function scoreBar(v, color) {
   return `<div class="sbar"><div><i style="width:${v}%;background:${color || 'var(--brand)'}"></i></div><span class="n">${v}</span></div>`;
 }
 
+/* ================= 财经新闻（东方财富 7x24 快讯，浏览器直接取） ================= */
+const NEWS_COLS = [['key', '重点'], ['101', '要闻'], ['108', '央行宏观'], ['102', '全部快讯']];
+// 会影响基金涨跌的大事：利率、通胀、黄金原油、汇率、关税、大涨大跌
+const NEWS_HOT = /美联储|加息|降息|降准|利率|议息|鲍威尔|CPI|PCE|非农|通胀|就业数据|黄金|金价|白银|原油|国际油价|暴跌|暴涨|大跌|大涨|跌超|涨超|重挫|飙升|熔断|关税|央行|美债|国债收益率|汇率|人民币|美元指数|证监会|国务院|政治局|经济工作会议/;
+let newsTab = 'key'; const NEWS = {};
+function newsCol(col) {
+  const c = NEWS[col]; if (c && Date.now() - c.t < 60000) return Promise.resolve(c.list);
+  return emJsonp(`https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=${col}&sortEnd=&pageSize=100&req_trace=${Date.now()}`)
+    .then(d => { const list = (d && d.fastNewsList) || null; if (list) NEWS[col] = { t: Date.now(), list }; return list || (c && c.list) || []; });
+}
+function newsItem(x) {
+  const hot = NEWS_HOT.test(x.title), day = x.showTime.slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const when = (day === today ? '' : x.showTime.slice(5, 10).replace('-', '/') + ' ') + x.showTime.slice(11, 16);
+  return `<details class="nitem${hot ? ' hot' : ''}"><summary><span class="ntime">${when}</span><span class="ntitle">${esc(x.title)}</span></summary><p>${esc(x.summary)}</p></details>`;
+}
+function loadNews(force) {
+  if (force) Object.keys(NEWS).forEach(k => delete NEWS[k]);
+  const box = $('#news'); if (!box) return;
+  const col = newsTab;
+  const cols = col === 'key' ? ['101', '108', '102'] : [col];
+  box.innerHTML = '<p class="note">加载中…</p>';
+  Promise.all(cols.map(newsCol)).then(lists => {
+    const seen = new Set(), since = Date.now() - 36 * 3600e3;
+    let all = [].concat(...lists).filter(x => !seen.has(x.code) && seen.add(x.code));
+    if (col === 'key') all = all.filter(x => NEWS_HOT.test(x.title) || NEWS[108] && NEWS[108].list.includes(x));
+    all = all.filter(x => new Date(x.showTime.replace(' ', 'T') + '+08:00') >= since).sort((a, b) => b.showTime.localeCompare(a.showTime));
+    if ($('#news') !== box) return;
+    box.innerHTML = all.length ? all.map(newsItem).join('') : '<p class="note">没取到新闻。可能网络不通，点“刷新”再试。</p>';
+  });
+}
+function viewNews() {
+  return `<section class="card"><div class="card-h"><div class="seg" role="group" aria-label="新闻类别">${NEWS_COLS.map(([k, n]) => `<button class="segbtn" type="button" data-news="${k}" aria-pressed="${newsTab === k}">${n}</button>`).join('')}</div><button class="btn sm ghost" type="button" data-news="reload">刷新</button></div>
+  <p class="note">近 36 小时的财经快讯，来源东方财富 7x24。红色标记的是利率、通胀、黄金原油、汇率、大涨大跌这类会影响基金的消息。“重点”只显示这些和央行宏观消息。点标题看全文。</p>
+  <div id="news" class="nlist"></div></section>`;
+}
+
 /* ================= 页面 ================= */
 const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="7" height="8.5" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15" width="7" height="5.5" rx="2"/></svg>',
   analysis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19.5V5M4 19.5h16"/><path d="M8 15l3.2-4 3 2.2L19 7"/></svg>',
   funds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 5"/></svg>',
   holdings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="6.5" width="18" height="13.5" rx="2.5"/><path d="M3 10.5h18M8.5 6.5V4.5h7v2"/></svg>',
+  news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M7.5 8.5h9M7.5 12h9M7.5 15.5h5.5"/></svg>',
   me: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4.1-5.3 7.5-5.3s6.3 1.7 7.5 5.3"/></svg>'
 };
-const TABS = [['home', '看板'], ['analysis', '买卖分析'], ['funds', '基金'], ['holdings', '持仓'], ['me', '我的']];
-const TITLES = { home: '看板', analysis: '买卖分析', funds: '基金', holdings: '我的持仓', me: '我的' };
+const TABS = [['home', '看板'], ['news', '新闻'], ['analysis', '买卖分析'], ['funds', '基金'], ['holdings', '持仓'], ['me', '我的']];
+const TITLES = { home: '看板', news: '财经新闻', analysis: '买卖分析', funds: '基金', holdings: '我的持仓', me: '我的' };
 const navHTML = cur => TABS.map(([k, n]) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ''}>${ICON[k]}<span>${n}</span></a>`).join('');
 const dot = k => `<span class="dot" style="background:var(--s-${k})"></span>`;
 const ACTLABEL = { sell: '卖出', swap: '换基', buy: '买入', stop: '暂停', wait: '暂停', hold: '持有' };
@@ -2212,6 +2249,7 @@ function renderInner(force) {
   else if (tab === 'funds') html = viewFunds();
   else if (tab === 'holdings') html = viewHoldings(A);
   else if (tab === 'me') html = viewMe();
+  else if (tab === 'news') html = viewNews();
   else { html = viewHome(A); tab = 'home'; }
   const main = $('#main'), same = curView === h, y = window.scrollY;
   if (!force && same && main.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -2232,6 +2270,7 @@ function renderInner(force) {
   }
   if (h.startsWith('fund-') || h.startsWith('chart-')) loadLive(h.slice(h.indexOf('-') + 1));
   if ($('#turnover')) loadTurnover();
+  if ($('#news')) loadNews();
   const hm = $('#home-more'); if (hm) hm.addEventListener('toggle', () => { homeMore = hm.open; });
   ['ana-more', 'me-more'].forEach(id => { const d = document.getElementById(id); if (!d) return; if (MORE_OPEN[id]) d.open = true; d.addEventListener('toggle', () => { MORE_OPEN[id] = d.open; }); });
   if (tab === 'holdings') bindHoldings();
@@ -2242,11 +2281,13 @@ window.addEventListener('hashchange', () => { delArm = false; holdDel = null; de
 
 /* ================= 交互 ================= */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-cmp],[data-ff],[data-copy],[data-back],[data-hold],[data-me],[data-relock],[data-ask],[data-clear],#add-btn,[data-checkin],[data-uncheck],[data-user],[data-adduser],[data-delask],[data-delcancel],[data-deluser],[data-export],[data-snooze],[data-riskack],[data-imphint],[data-quizlater],[data-quizlaterdone],[data-import],[data-reset],[data-ai],[data-ledger],[data-cal],[data-calm],[data-macdp]');
+  const t = e.target.closest('[data-cmp],[data-ff],[data-copy],[data-back],[data-hold],[data-me],[data-relock],[data-ask],[data-clear],#add-btn,[data-checkin],[data-uncheck],[data-user],[data-adduser],[data-delask],[data-delcancel],[data-deluser],[data-export],[data-snooze],[data-riskack],[data-imphint],[data-quizlater],[data-quizlaterdone],[data-import],[data-reset],[data-ai],[data-ledger],[data-cal],[data-calm],[data-macdp],[data-news]');
   if (!t) return;
   const d = t.dataset;
   if (d.cmp) { cmpCat = d.cmp; document.querySelectorAll('[data-cmp]').forEach(b => b.setAttribute('aria-pressed', b === t)); $('#cmp').innerHTML = compareTable(cmpCat); }
   else if (d.ff) { fundFilter = d.ff; render(true); }
+  else if (d.news === 'reload') loadNews(true);
+  else if (d.news) { newsTab = d.news; document.querySelectorAll('.seg [data-news]').forEach(b => b.setAttribute('aria-pressed', b === t)); loadNews(); }
   else if (d.macdp) { lsSet('money.macd', d.macdp); const m = $('#macd'); loadMacd(m.dataset.code, m.dataset.secid); }
   else if (d.copy) { e.preventDefault(); copyText(d.copy, '已复制 ' + d.copy + '，去支付宝搜索框粘贴'); }
   else if ('back' in d) { if (NAV.length) history.back(); else location.replace('#' + (curView.startsWith('chart-') ? 'holdings' : 'funds')); }
