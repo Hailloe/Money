@@ -745,12 +745,13 @@ function fetchLive(code) {
 }
 
 /* 东方财富行情 JSONP：每次用不同的回调名，可以同时请求多个 */
-function emJsonp(url) {
+function emJsonp(url, param = 'cb') {
   return new Promise(resolve => {
     const cb = 'mref' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script'); let done = false;
     const finish = v => { if (done) return; done = true; delete window[cb]; s.remove(); resolve(v); };
     window[cb] = d => finish(d && d.data); s.onerror = () => finish(null); setTimeout(() => finish(null), 6000);
-    s.src = url + '&cb=' + cb; document.head.appendChild(s);
+    s.referrerPolicy = 'no-referrer';   // 新闻接口看到外站 Referer 会拒绝
+    s.src = url + '&' + param + '=' + cb; document.head.appendChild(s);
   });
 }
 /* 盘中参考：一只 ETF 或指数的最新价和涨跌幅 */
@@ -940,7 +941,7 @@ const NEWS_HOT = /美联储|加息|降息|降准|利率|议息|鲍威尔|CPI|PCE
 let newsTab = 'key'; const NEWS = {};
 function newsCol(col) {
   const c = NEWS[col]; if (c && Date.now() - c.t < 60000) return Promise.resolve(c.list);
-  return emJsonp(`https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=${col}&sortEnd=&pageSize=100&req_trace=${Date.now()}`)
+  return emJsonp(`https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=${col}&sortEnd=&pageSize=100&req_trace=${Date.now()}`, 'callback')
     .then(d => { const list = (d && d.fastNewsList) || null; if (list) NEWS[col] = { t: Date.now(), list }; return list || (c && c.list) || []; });
 }
 function newsItem(x) {
